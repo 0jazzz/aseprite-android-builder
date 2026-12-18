@@ -1,0 +1,21 @@
+# Build output - never tracked (Aseprite EULA binaries/assets, .so, APKs)
+build/
+out/
+deps/
+
+# Compiled artifacts anywhere in the tree
+*.apk
+*.idsig
+*.a
+*.so
+*.dex
+*.class
+*.keystore
+
+# Local Android SDK pointers / IDE noise / local spec
+local.properties
+ANDROID_PORT_SPEC.md
+.idea/
+.vs/
+*.iml
+__pycache__/

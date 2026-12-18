@@ -1,0 +1,369 @@
+diff --git a/base/CMakeLists.txt b/base/CMakeLists.txt
+index 80e3a3a..5c617ee 100644
+--- a/base/CMakeLists.txt
++++ b/base/CMakeLists.txt
+@@ -120,11 +120,17 @@ else()
+     target_link_libraries(laf-base ${FOUNDATION_LIBRARY})
+   else()
+     target_compile_definitions(laf-base PUBLIC LAF_LINUX)
+-    target_link_libraries(laf-base pthread)
++    if(ANDROID)
++      target_compile_definitions(laf-base PUBLIC LAF_ANDROID)
++    endif()
++    if(NOT ANDROID)
++      # pthread/dl are part of libc on Android (no separate libraries).
++      target_link_libraries(laf-base pthread)
++    endif()
+   endif()
+ 
+   find_library(DL_LIBRARY NAMES dl)
+-  if(DL_LIBRARY)
++  if(DL_LIBRARY AND NOT ANDROID)
+     target_link_libraries(laf-base ${DL_LIBRARY})
+   endif()
+ endif()
+diff --git a/cmake/FindSkia.cmake b/cmake/FindSkia.cmake
+index eee6ce0..a4998d2 100644
+--- a/cmake/FindSkia.cmake
++++ b/cmake/FindSkia.cmake
+@@ -9,6 +9,9 @@ if(NOT SKIA_DIR)
+ else()
+   if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+     set(SKIA_ARCH "x64")
++    if(ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
++      set(SKIA_ARCH "arm64")
++    endif()
+     if(APPLE)
+       if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR
+          (CMAKE_OSX_ARCHITECTURES STREQUAL "" AND
+@@ -27,8 +30,12 @@ else()
+ endif()
+ 
+ # Skia library
+-find_library(SKIA_LIBRARY skia PATH "${SKIA_LIBRARY_DIR}")
+-if(WIN32)
++find_library(SKIA_LIBRARY skia PATHS "${SKIA_LIBRARY_DIR}")
++if(ANDROID)
++  # CPU raster Skia build for Android: no desktop OpenGL library.
++  # The ANativeWindow backend (laf-android) blits raster surfaces.
++  set(SKIA_OPENGL_LIBRARY "")
++elseif(WIN32)
+   find_library(SKIA_OPENGL_LIBRARY opengl32)
+ elseif(APPLE)
+   find_library(SKIA_OPENGL_LIBRARY OpenGL NAMES GL)
+@@ -37,8 +44,8 @@ else()
+ endif()
+ 
+ # Skia modules
+-find_library(SKUNICODE_LIBRARY skunicode PATH "${SKIA_LIBRARY_DIR}")
+-find_library(SKSHAPER_LIBRARY skshaper PATH "${SKIA_LIBRARY_DIR}")
++find_library(SKUNICODE_LIBRARY skunicode PATHS "${SKIA_LIBRARY_DIR}")
++find_library(SKSHAPER_LIBRARY skshaper PATHS "${SKIA_LIBRARY_DIR}")
+ 
+ # Check that Skia is compiled for the same CPU architecture
+ if(WIN32 AND
+@@ -135,6 +142,14 @@ if(NOT ZLIB_LIBRARIES)
+     -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}
+     -DCMAKE_OSX_SYSROOT:PATH=${CMAKE_OSX_SYSROOT}
+   )
++  if(ANDROID AND CMAKE_TOOLCHAIN_FILE)
++    list(APPEND LAF_ARGS_FOR_EXTERNAL_PROJECT
++      -DCMAKE_TOOLCHAIN_FILE:PATH=${CMAKE_TOOLCHAIN_FILE}
++      -DANDROID_ABI:STRING=${ANDROID_ABI}
++      -DANDROID_PLATFORM:STRING=${ANDROID_PLATFORM}
++      -DANDROID_NDK:PATH=${ANDROID_NDK}
++    )
++  endif()
+ 
+   include(ExternalProject)
+   ExternalProject_Add(zlib-project
+@@ -173,11 +188,11 @@ if(NOT PNG_LIBRARIES)
+ endif()
+ 
+ set(FREETYPE_FOUND ON)
+-find_library(FREETYPE_LIBRARY freetype2 PATH "${SKIA_LIBRARY_DIR}" NO_DEFAULT_PATH)
++find_library(FREETYPE_LIBRARY freetype2 PATHS "${SKIA_LIBRARY_DIR}" NO_DEFAULT_PATH)
+ set(FREETYPE_LIBRARIES ${FREETYPE_LIBRARY})
+ set(FREETYPE_INCLUDE_DIRS "${SKIA_DIR}/third_party/externals/freetype/include")
+ 
+-find_library(HARFBUZZ_LIBRARY harfbuzz PATH "${SKIA_LIBRARY_DIR}" NO_DEFAULT_PATH)
++find_library(HARFBUZZ_LIBRARY harfbuzz PATHS "${SKIA_LIBRARY_DIR}" NO_DEFAULT_PATH)
+ set(HARFBUZZ_LIBRARIES ${HARFBUZZ_LIBRARY})
+ set(HARFBUZZ_INCLUDE_DIRS "${SKIA_DIR}/third_party/externals/harfbuzz/src")
+ 
+@@ -193,22 +208,37 @@ target_include_directories(skia INTERFACE
+   ${HARFBUZZ_INCLUDE_DIRS}
+   ${PNG_INCLUDE_DIRS})
+ target_link_libraries(skia INTERFACE ${SKIA_LIBRARIES})
+-target_compile_definitions(skia INTERFACE
+-  SK_INTERNAL
+-  SK_GAMMA_SRGB
+-  SK_GAMMA_APPLY_TO_A8
+-  SK_SCALAR_TO_FLOAT_EXCLUDED
+-  SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1
+-  SK_SUPPORT_GPU=1
+-  SK_ENABLE_SKSL=1
+-  SK_GL=1)
++if(ANDROID)
++  # Matches the CPU-only GN build used for Android (no Ganesh/GL).
++  target_compile_definitions(skia INTERFACE
++    SK_INTERNAL
++    SK_GAMMA_SRGB
++    SK_GAMMA_APPLY_TO_A8
++    SK_SCALAR_TO_FLOAT_EXCLUDED
++    SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1
++    SK_SUPPORT_GPU=0
++    SK_ENABLE_SKSL=1)
++else()
++  target_compile_definitions(skia INTERFACE
++    SK_INTERNAL
++    SK_GAMMA_SRGB
++    SK_GAMMA_APPLY_TO_A8
++    SK_SCALAR_TO_FLOAT_EXCLUDED
++    SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1
++    SK_SUPPORT_GPU=1
++    SK_ENABLE_SKSL=1
++    SK_GL=1)
++endif()
+ 
+ # Freetype is used by skia, and it needs zlib and libpng
+ target_link_libraries(skia INTERFACE
+   ${ZLIB_LIBRARIES}
+   ${PNG_LIBRARIES})
+ 
+-if(WIN32)
++if(ANDROID)
++  target_compile_definitions(skia INTERFACE
++    SK_BUILD_FOR_ANDROID)
++elseif(WIN32)
+   target_compile_definitions(skia INTERFACE
+     SK_BUILD_FOR_WIN
+     _CRT_SECURE_NO_WARNINGS)
+@@ -226,8 +256,9 @@ if(APPLE)
+     ${COCOA_LIBRARY})
+ endif()
+ 
+-if(UNIX AND NOT APPLE)
++if(UNIX AND NOT APPLE AND NOT ANDROID)
+   # Change the kN32_SkColorType ordering to BGRA to work in X windows.
++  # (On Android kN32 stays RGBA, matching WINDOW_FORMAT_RGBA_8888.)
+   target_compile_definitions(skia INTERFACE
+     SK_R32_SHIFT=16)
+ 
+@@ -235,7 +266,9 @@ if(UNIX AND NOT APPLE)
+   find_library(FONTCONFIG_LIBRARY fontconfig)
+   target_link_libraries(skia INTERFACE
+     ${FONTCONFIG_LIBRARY})
++endif()
+ 
++if(UNIX AND NOT APPLE)
+   # Options to ignore order of libraries in linking process
+   target_link_options(skia BEFORE INTERFACE -Wl,--start-group)
+   target_link_libraries(skia INTERFACE -Wl,--end-group)
+diff --git a/dlgs/CMakeLists.txt b/dlgs/CMakeLists.txt
+index 34beaed..0f9eff5 100644
+--- a/dlgs/CMakeLists.txt
++++ b/dlgs/CMakeLists.txt
+@@ -8,6 +8,10 @@ if(WIN32)
+   target_sources(laf-dlgs PRIVATE win/file_dialog_win.cpp)
+ elseif(APPLE)
+   target_sources(laf-dlgs PRIVATE file_dialog_osx.mm)
++elseif(ANDROID)
++  # Returning nullptr from makeX11() makes Aseprite use its built-in
++  # file selector (see dlgs/file_dialog_android.cpp in laf-android).
++  target_sources(laf-dlgs PRIVATE file_dialog_android.cpp)
+ else()
+   target_sources(laf-dlgs PRIVATE file_dialog_x11.cpp)
+ endif()
+diff --git a/os/CMakeLists.txt b/os/CMakeLists.txt
+index cdb3f18..48ec0eb 100644
+--- a/os/CMakeLists.txt
++++ b/os/CMakeLists.txt
+@@ -14,6 +14,18 @@ set(LAF_OS_SOURCES
+   event.cpp
+   none/system.cpp
+   window.cpp)
++if(ANDROID)
++  # No main() on Android: ANativeActivity_onCreate (android/app_glue.cpp)
++  # runs app_main() on a worker thread instead.
++  list(REMOVE_ITEM LAF_OS_SOURCES common/main.cpp)
++  list(APPEND LAF_OS_SOURCES
++    android/system.cpp
++    android/window.cpp
++    android/event_queue.cpp
++    android/keys.cpp
++    android/screen.cpp
++    android/app_glue.cpp)
++endif()
+ if(WIN32)
+   list(APPEND LAF_OS_SOURCES
+     win/color_space.cpp
+@@ -49,6 +61,8 @@ elseif(APPLE)
+       osx/window.mm
+       gl/gl_context_nsgl.mm)
+   endif()
++elseif(ANDROID)
++  # Android backend sources are added above; no X11 here.
+ else()
+   list(APPEND LAF_OS_SOURCES
+     x11/dnd.cpp
+@@ -81,6 +95,9 @@ if(LAF_BACKEND STREQUAL "skia")
+   elseif(APPLE)
+     list(APPEND LAF_OS_SOURCES
+       skia/skia_window_osx.mm)
++  elseif(ANDROID)
++    list(APPEND LAF_OS_SOURCES
++      skia/skia_window_android.cpp)
+   else()
+     list(APPEND LAF_OS_SOURCES
+       skia/skia_window_x11.cpp)
+@@ -131,6 +148,10 @@ elseif(APPLE)
+     -Werror=inconsistent-missing-override
+     # Use Automatic Reference Counting
+     -fobjc-arc)
++elseif(ANDROID)
++  list(APPEND LAF_OS_PLATFORM_LIBS
++    android
++    log)
+ else()
+   find_package(Threads REQUIRED)
+   list(APPEND LAF_OS_PLATFORM_LIBS ${CMAKE_THREAD_LIBS_INIT})
+diff --git a/os/common/event_queue.cpp b/os/common/event_queue.cpp
+index f8006cc..06fc544 100644
+--- a/os/common/event_queue.cpp
++++ b/os/common/event_queue.cpp
+@@ -13,6 +13,8 @@
+   #include "os/win/event_queue.h"
+ #elif LAF_MACOS
+   #include "os/osx/event_queue.h"
++#elif defined(__ANDROID__)
++  #include "os/android/event_queue.h"
+ #elif LAF_LINUX
+   #include "os/x11/event_queue.h"
+ #endif
+diff --git a/os/common/system.cpp b/os/common/system.cpp
+index b0152c1..1e59646 100644
+--- a/os/common/system.cpp
++++ b/os/common/system.cpp
+@@ -55,7 +55,7 @@ SystemRef System::make()
+ #elif LAF_MACOS
+   if (!ref)
+     ref = System::makeOSX();
+-#elif LAF_LINUX
++#elif LAF_LINUX && !defined(__ANDROID__)
+   if (!ref)
+     ref = System::makeX11();
+ #endif
+diff --git a/os/skia/skia_surface.cpp b/os/skia/skia_surface.cpp
+index 7c3d2fb..6316325 100644
+--- a/os/skia/skia_surface.cpp
++++ b/os/skia/skia_surface.cpp
+@@ -331,6 +331,7 @@ SkBitmap* SkiaSurface::getBitmap() const
+   if (!m_bitmap.isNull())
+     return const_cast<SkBitmap*>(&m_bitmap);
+ 
++#if SK_SUPPORT_GPU
+   // The SkSurface_Raster::skBitmap() member function was added by us
+   // in our own Skia branch.
+   if (auto* base = static_cast<SkSurface_Base*>(m_surface.get())) {
+@@ -339,6 +340,7 @@ SkBitmap* SkiaSurface::getBitmap() const
+       return &raster->skBitmap();
+     }
+   }
++#endif
+ 
+   return nullptr;
+ }
+diff --git a/os/skia/skia_system.h b/os/skia/skia_system.h
+index 065bfaa..8482722 100644
+--- a/os/skia/skia_system.h
++++ b/os/skia/skia_system.h
+@@ -18,7 +18,11 @@
+ #include "os/surface_format.h"
+ #include "os/window_spec.h"
+ 
+-#if LAF_WINDOWS
++#if defined(__ANDROID__)
++  #include "os/android/system.h"
++  #include "os/android/window.h"
++  #define SkiaSystemBase SystemAndroid
++#elif LAF_WINDOWS
+   #include "os/win/color_space.h"
+   #include "os/win/system.h"
+   #define SkiaSystemBase SystemWin
+@@ -46,6 +50,12 @@ public:
+ 
+   Capabilities capabilities() const override
+   {
++#if defined(__ANDROID__)
++    // Single fullscreen window owned by the OS: only the UI scale
++    // can change. No multiple windows, no frame drag-resize, no
++    // custom mouse cursors, no GPU switch.
++    return Capabilities(int(Capabilities::WindowScale));
++#else
+     return Capabilities(int(Capabilities::MultipleWindows) | int(Capabilities::CanResizeWindow) |
+                         int(Capabilities::WindowScale) | int(Capabilities::CustomMouseCursor) |
+                         int(Capabilities::ColorSpaces)
+@@ -56,6 +66,7 @@ public:
+                         | int(Capabilities::GpuAccelerationSwitch)
+ #endif
+     );
++#endif
+   }
+ 
+   void setTabletOptions(const TabletOptions& options) override
+@@ -73,6 +84,12 @@ public:
+ 
+   WindowRef makeWindow(const WindowSpec& spec) override
+   {
++#if defined(__ANDROID__)
++    // Android has exactly one fullscreen OS window. Aseprite only
++    // ever needs the main window, so hand back the existing one.
++    if (WindowAndroid* existing = WindowAndroid::activeWindow())
++      return WindowRef(existing);
++#endif
+     auto window = make_ref<SkiaWindow>(spec);
+     if (!m_defaultWindow)
+       m_defaultWindow = window.get();
+diff --git a/os/skia/skia_window.h b/os/skia/skia_window.h
+index f55ca63..1f1ff73 100644
+--- a/os/skia/skia_window.h
++++ b/os/skia/skia_window.h
+@@ -9,7 +9,12 @@
+ #define OS_SKIA_SKIA_WINDOW_INCLUDED
+ #pragma once
+ 
+-#if LAF_WINDOWS
++#if defined(__ANDROID__)
++  #include "os/skia/skia_window_android.h"
++namespace os {
++using SkiaWindowPlatform = os::SkiaWindowAndroid;
++}
++#elif LAF_WINDOWS
+   #include "os/skia/skia_window_win.h"
+ namespace os {
+ using SkiaWindowPlatform = os::SkiaWindowWin;
+diff --git a/text/skia_font_mgr.cpp b/text/skia_font_mgr.cpp
+index 977b6de..474b3d7 100644
+--- a/text/skia_font_mgr.cpp
++++ b/text/skia_font_mgr.cpp
+@@ -15,6 +15,10 @@
+   #include "include/ports/SkTypeface_win.h"
+ #elif LAF_MACOS
+   #include "include/ports/SkFontMgr_mac_ct.h"
++#elif defined(__ANDROID__)
++  // No fontconfig on Android: use Skia's Android font manager
++  // (/system/fonts) in the constructor below.
++  #include "include/ports/SkFontMgr_android.h"
+ #elif LAF_LINUX
+   #include "include/ports/SkFontMgr_fontconfig.h"
+ #endif
+@@ -116,6 +120,8 @@ SkiaFontMgr::SkiaFontMgr()
+   m_skFontMgr = SkFontMgr_New_DirectWrite();
+ #elif LAF_MACOS
+   m_skFontMgr = SkFontMgr_New_CoreText(nullptr);
++#elif defined(__ANDROID__)
++  m_skFontMgr = SkFontMgr_New_Android(nullptr);
+ #elif LAF_LINUX
+   m_skFontMgr = SkFontMgr_New_FontConfig(nullptr);
+ #endif
