@@ -72,6 +72,7 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
     private TabletDockView dockView;
     private PopupWindow dockPopup;
     private boolean lastRequestedVisible = false;
+    private boolean imeCurrentlyVisible = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable themeSyncTask = new Runnable() {
         @Override
@@ -246,6 +247,26 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
                 }
             }
         });
+
+        // Track real IME visibility via WindowInsets (API 30+) so the rail
+        // automatically hides behind/away from both docked AND floating keyboards,
+        // even if the user manually dismisses Gboard with the keyboard's down arrow.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                    boolean imeVis = insets.isVisible(android.view.WindowInsets.Type.ime());
+                    if (imeVis != imeCurrentlyVisible) {
+                        imeCurrentlyVisible = imeVis;
+                        if (!imeVis) {
+                            lastRequestedVisible = false;
+                        }
+                        showOrUpdateDockPopup();
+                    }
+                    return v.onApplyWindowInsets(insets);
+                }
+            });
+        }
 
         requestAllFilesAccessOnce();
         ensureSharedAsepriteDir();
@@ -450,7 +471,12 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
         if (dockPopup != null && dockPopup.isShowing()) {
             dockPopup.dismiss();
         }
+        // Never draw the rail popup on top of the on-screen keyboard (docked or floating).
+        if (imeCurrentlyVisible || lastRequestedVisible) {
+            return;
+        }
         dockPopup = new PopupWindow(dockView, width, height, false);
+        dockPopup.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
         dockPopup.setClippingEnabled(false);
         dockPopup.setTouchable(true);
         dockPopup.setOutsideTouchable(false);
@@ -795,6 +821,9 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
             return;
         }
         if (visible) {
+            if (dockPopup != null && dockPopup.isShowing()) {
+                dockPopup.dismiss();
+            }
             imeView.requestFocus();
             imm.restartInput(imeView);
             if (!imm.showSoftInput(imeView, InputMethodManager.SHOW_IMPLICIT)) {
@@ -811,6 +840,8 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
         } else {
             imm.hideSoftInputFromWindow(imeView.getWindowToken(), 0);
             imeView.clearFocus();
+            imeCurrentlyVisible = false;
+            showOrUpdateDockPopup();
         }
     }
 
