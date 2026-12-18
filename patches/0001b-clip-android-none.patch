@@ -7,8 +7,8 @@ index 1db8a16..ceaef82 100644
    target_sources(clip PRIVATE clip_osx.mm)
    target_link_libraries(clip ${COCOA_LIBRARY})
 +elseif(ANDROID)
-+  # No X11/xcb on Android: text-only stub implementation.
-+  target_sources(clip PRIVATE clip_none.cpp)
++  # Android system clipboard bridge (text via ClipboardManager + in-app formats).
++  target_sources(clip PRIVATE clip_android.cpp)
  elseif(UNIX AND NOT EMSCRIPTEN)
    include(CheckIncludeFiles)
    check_include_files(xcb/xcb.h HAVE_XCB_XLIB_H)

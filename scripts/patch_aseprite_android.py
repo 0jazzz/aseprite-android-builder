@@ -161,6 +161,20 @@ def adapt_editor_hide_finger_preview(text: str) -> str:
     return pattern.sub(guard, text, count=1)
 
 
+def adapt_recent_files_auto_flush(text: str) -> str:
+    if "flush_config_file();" in text:
+        return text
+    pattern = re.compile(r"([ \t]*Changed\(\);)")
+    replacement = (
+        "#ifdef __ANDROID__\n"
+        "  save();\n"
+        "  flush_config_file();\n"
+        "#endif\n"
+        r"\1"
+    )
+    return pattern.sub(replacement, text)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_aseprite_android.py <staging_aseprite_dir>", file=sys.stderr)
@@ -187,6 +201,11 @@ def main() -> int:
         os.path.join(root, "src", "app", "ui", "editor", "editor.cpp"),
         adapt_editor_hide_finger_preview,
         "src/app/ui/editor/editor.cpp",
+    )
+    patch_file(
+        os.path.join(root, "src", "app", "recent_files.cpp"),
+        adapt_recent_files_auto_flush,
+        "src/app/recent_files.cpp",
     )
     return 0
 

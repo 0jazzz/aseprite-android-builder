@@ -187,7 +187,7 @@ deps/skia-src (aseprite-m124, Android arm64 CPU raster)
 
 - **CPU raster rendering only:** Skia is built without Ganesh/GL/Vulkan for maximum stability across Android GPUs (zero EGL context-loss crashes).
 - **Single fullscreen window:** Android has one OS window; all Aseprite dialogs and the Preview window float inside it.
-- **In-app clipboard only:** System clipboard image/text bridging uses `clip_none` (copy/paste inside Aseprite works normally).
+- **Text clipboard bridged, image clipboard in-app:** Text (such as `#HEX` colors, filenames, and Lua snippets) copies/pastes directly with Android's system clipboard via `clip_android`; image copy/paste works inside Aseprite.
 - **External links & desktop services disabled:** `Help → Documentation` / `Release Notes` (no `xdg-open` on Android), auto-updater, news feed, and WebSocket are disabled.
 
 ---

@@ -143,33 +143,40 @@ bool jniListAssets(JNIEnv* env, jobject assetManager, const std::string& path,
   names.clear();
   if (!env || !assetManager)
     return false;
-  jclass clazz = env->GetObjectClass(assetManager);
-  if (!clazz)
+  if (env->PushLocalFrame(64) < 0)
     return false;
-  jmethodID listMid = env->GetMethodID(clazz, "list", "(Ljava/lang/String;)[Ljava/lang/String;");
-  if (!listMid) {
+
+  bool ok = false;
+  jclass clazz = env->GetObjectClass(assetManager);
+  jmethodID listMid = clazz ? env->GetMethodID(clazz, "list", "(Ljava/lang/String;)[Ljava/lang/String;")
+                            : nullptr;
+  if (listMid) {
+    jstring jpath = env->NewStringUTF(path.c_str());
+    jobjectArray arr = (jobjectArray)env->CallObjectMethod(assetManager, listMid, jpath);
     if (env->ExceptionCheck())
       env->ExceptionClear();
-    return false;
-  }
-  jstring jpath = env->NewStringUTF(path.c_str());
-  jobjectArray arr = (jobjectArray)env->CallObjectMethod(assetManager, listMid, jpath);
-  if (env->ExceptionCheck())
-    env->ExceptionClear();
-  if (!arr)
-    return false;
-  const jsize len = env->GetArrayLength(arr);
-  for (jsize i = 0; i < len; ++i) {
-    jstring entry = (jstring)env->GetObjectArrayElement(arr, i);
-    if (!entry)
-      continue;
-    const char* chars = env->GetStringUTFChars(entry, nullptr);
-    if (chars) {
-      names.emplace_back(chars);
-      env->ReleaseStringUTFChars(entry, chars);
+    if (arr) {
+      const jsize len = env->GetArrayLength(arr);
+      for (jsize i = 0; i < len; ++i) {
+        jstring entry = (jstring)env->GetObjectArrayElement(arr, i);
+        if (!entry)
+          continue;
+        const char* chars = env->GetStringUTFChars(entry, nullptr);
+        if (chars) {
+          names.emplace_back(chars);
+          env->ReleaseStringUTFChars(entry, chars);
+        }
+        env->DeleteLocalRef(entry);
+      }
+      ok = true;
     }
   }
-  return true;
+  else if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+  }
+
+  env->PopLocalFrame(nullptr);
+  return ok;
 }
 
 void extractAssetEntry(AAssetManager* manager,
@@ -231,6 +238,34 @@ bool extractAssetDir(AAssetManager* manager,
   return true;
 }
 
+std::string jniCallStringMethod(JNIEnv* env, jobject obj, const char* methodName)
+{
+  std::string result;
+  if (!env || !obj)
+    return result;
+  if (env->PushLocalFrame(16) < 0)
+    return result;
+  jclass clazz = env->GetObjectClass(obj);
+  jmethodID mid = clazz ? env->GetMethodID(clazz, methodName, "()Ljava/lang/String;") : nullptr;
+  if (mid) {
+    jstring jstr = (jstring)env->CallObjectMethod(obj, mid);
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    if (jstr) {
+      const char* chars = env->GetStringUTFChars(jstr, nullptr);
+      if (chars) {
+        result = chars;
+        env->ReleaseStringUTFChars(jstr, chars);
+      }
+    }
+  }
+  else if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+  }
+  env->PopLocalFrame(nullptr);
+  return result;
+}
+
 void extractAssetsIfNeeded(AppGlue& g, JNIEnv* env)
 {
   AAssetManager* manager = g.activity ? g.activity->assetManager : nullptr;
@@ -241,20 +276,30 @@ void extractAssetsIfNeeded(AppGlue& g, JNIEnv* env)
   const std::string dataDir = configDir + "/data";
   makeDirs(dataDir);
 
+  // Use the installed APK's lastUpdateTime stamp so rebuilding/updating
+  // Aseprite automatically refreshes extracted data/ assets on first launch.
+  std::string expectedStamp = kDataVersion;
+  if (env && g.activity) {
+    std::string apkStamp = jniCallStringMethod(env, g.activity->clazz, "getApkBuildStamp");
+    if (!apkStamp.empty())
+      expectedStamp = apkStamp + "\n";
+  }
+
   const std::string marker = dataDir + "/" + kDataVersionMarker;
   std::string markerContent;
   if (FILE* in = fopen(marker.c_str(), "rb")) {
-    char buf[64];
+    char buf[128];
     const size_t read = fread(buf, 1, sizeof(buf) - 1, in);
     markerContent.assign(buf, read);
     fclose(in);
   }
-  if (markerContent != kDataVersion) {
-    os::android_bridge::logInfo("extracting APK assets/data to %s", dataDir.c_str());
+  if (markerContent != expectedStamp) {
+    os::android_bridge::logInfo("extracting APK assets/data to %s (stamp=%s)",
+                                dataDir.c_str(), expectedStamp.c_str());
     g_extractCount = 0;
 
     jobject javaAssetManager = nullptr;
-    if (env && g.activity) {
+    if (env && g.activity && env->PushLocalFrame(16) == 0) {
       jclass clazz = env->GetObjectClass(g.activity->clazz);
       jmethodID getAssetsMid =
         clazz ? env->GetMethodID(clazz, "getAssets", "()Landroid/content/res/AssetManager;") : nullptr;
@@ -262,21 +307,23 @@ void extractAssetsIfNeeded(AppGlue& g, JNIEnv* env)
         javaAssetManager = env->CallObjectMethod(g.activity->clazz, getAssetsMid);
       if (env->ExceptionCheck())
         env->ExceptionClear();
-    }
 
-    if (javaAssetManager) {
-      extractAssetEntry(manager, env, javaAssetManager, "data", dataDir);
+      if (javaAssetManager) {
+        extractAssetEntry(manager, env, javaAssetManager, "data", dataDir);
+      }
+      else {
+        extractAssetDir(manager, "data", dataDir);
+      }
+      env->PopLocalFrame(nullptr);
     }
     else {
-      // Fallback: NDK directory iteration only sees files (top level),
-      // but keep it for robustness if JNI is unavailable.
       extractAssetDir(manager, "data", dataDir);
     }
     os::android_bridge::logInfo("extracted %d asset files", g_extractCount);
 
     FILE* out = fopen(marker.c_str(), "wb");
     if (out) {
-      fwrite(kDataVersion, 1, strlen(kDataVersion), out);
+      fwrite(expectedStamp.data(), 1, expectedStamp.size(), out);
       fclose(out);
     }
   }
@@ -960,6 +1007,38 @@ void setSoftKeyboardVisible(bool visible)
     env->ExceptionClear();
 }
 
+std::string getClipboardText()
+{
+  AppGlue& g = glue();
+  JNIEnv* env = getEnv(g);
+  if (!env || !g.activity)
+    return std::string();
+  return jniCallStringMethod(env, g.activity->clazz, "getClipboardTextFromNative");
+}
+
+void setClipboardText(const std::string& utf8)
+{
+  AppGlue& g = glue();
+  JNIEnv* env = getEnv(g);
+  if (!env || !g.activity)
+    return;
+  if (env->PushLocalFrame(16) < 0)
+    return;
+  jclass clazz = env->GetObjectClass(g.activity->clazz);
+  jmethodID mid = clazz ? env->GetMethodID(clazz, "setClipboardTextFromNative", "(Ljava/lang/String;)V")
+                        : nullptr;
+  if (mid) {
+    jstring jtext = env->NewStringUTF(utf8.c_str());
+    env->CallVoidMethod(g.activity->clazz, mid, jtext);
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+  }
+  else if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+  }
+  env->PopLocalFrame(nullptr);
+}
+
 void logInfo(const char* fmt, ...)
 {
   va_list args;
@@ -977,6 +1056,26 @@ void logError(const char* fmt, ...)
 }
 
 } // namespace os::android_bridge
+
+extern "C" size_t aseprite_android_get_clipboard_text(char* outBuf, size_t maxLen)
+{
+  const std::string text = os::android_bridge::getClipboardText();
+  if (!outBuf || maxLen == 0)
+    return text.size();
+  const size_t n = text.size() < maxLen ? text.size() : maxLen;
+  if (n > 0)
+    std::memcpy(outBuf, text.data(), n);
+  return n;
+}
+
+extern "C" void aseprite_android_set_clipboard_text(const char* utf8, size_t len)
+{
+  if (!utf8 || len == 0) {
+    os::android_bridge::setClipboardText(std::string());
+    return;
+  }
+  os::android_bridge::setClipboardText(std::string(utf8, len));
+}
 
 namespace {
 

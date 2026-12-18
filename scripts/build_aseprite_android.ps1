@@ -155,10 +155,11 @@ New-Item -ItemType Directory -Force (Join-Path $lafStaging "os\android") | Out-N
 Copy-Item (Join-Path $repoRoot "laf-android\os\android\*") (Join-Path $lafStaging "os\android\") -Force
 Copy-Item (Join-Path $repoRoot "laf-android\os\skia\*") (Join-Path $lafStaging "os\skia\") -Force
 Copy-Item (Join-Path $repoRoot "laf-android\dlgs\file_dialog_android.cpp") (Join-Path $lafStaging "dlgs\") -Force
+Copy-Item (Join-Path $repoRoot "laf-android\clip\clip_android.cpp") (Join-Path $lafStaging "clip\") -Force
 
 # ------------------------------------------------------------------- patches
 $patchesDir = Join-Path $repoRoot "patches"
-Apply-PatchIdempotent (Join-Path $staging "laf\clip") (Join-Path $patchesDir "0001b-clip-android-none.patch") "clip -> clip_none on Android"
+Apply-PatchIdempotent (Join-Path $staging "laf\clip") (Join-Path $patchesDir "0001b-clip-android-none.patch") "clip -> clip_android on Android"
 Apply-PatchIdempotent $lafStaging (Join-Path $patchesDir "0001-laf-android-backend.patch") "laf Android backend integration"
 Invoke-Checked python @((Join-Path $PSScriptRoot "patch_aseprite_android.py"), $staging) "Adapting staged Aseprite for Android shared library"
 

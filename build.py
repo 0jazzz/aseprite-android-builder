@@ -369,9 +369,10 @@ def build_aseprite_android(
     for f in (repo_root / "laf-android" / "os" / "skia").iterdir():
         shutil.copy2(f, laf_staging / "os" / "skia" / f.name)
     shutil.copy2(repo_root / "laf-android" / "dlgs" / "file_dialog_android.cpp", laf_staging / "dlgs" / "file_dialog_android.cpp")
+    shutil.copy2(repo_root / "laf-android" / "clip" / "clip_android.cpp", laf_staging / "clip" / "clip_android.cpp")
 
     patches_dir = repo_root / "patches"
-    apply_patch_idempotent(laf_staging / "clip", patches_dir / "0001b-clip-android-none.patch", "clip -> clip_none on Android")
+    apply_patch_idempotent(laf_staging / "clip", patches_dir / "0001b-clip-android-none.patch", "clip -> clip_android on Android")
     apply_patch_idempotent(laf_staging, patches_dir / "0001-laf-android-backend.patch", "laf Android backend integration")
     run_checked(
         [sys.executable, str(repo_root / "scripts" / "patch_aseprite_android.py"), str(staging)],

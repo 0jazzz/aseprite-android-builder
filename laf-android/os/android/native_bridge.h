@@ -113,6 +113,10 @@ void notifyStylusInputDetected(const std::string& label);
 // Shows/hides the soft keyboard via JNI (AsepriteActivity).
 void setSoftKeyboardVisible(bool visible);
 
+// System clipboard text bridge via JNI (AsepriteActivity -> ClipboardManager).
+std::string getClipboardText();
+void setClipboardText(const std::string& utf8);
+
 void logInfo(const char* fmt, ...);
 void logError(const char* fmt, ...);
 

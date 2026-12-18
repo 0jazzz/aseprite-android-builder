@@ -1,9 +1,13 @@
 package org.aseprite.android;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -206,10 +210,34 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
 
         // Show dock in a PopupWindow once the Activity window token is ready
         // so it renders cleanly ABOVE NativeActivity's ANativeWindow surface.
-        getWindow().getDecorView().post(new Runnable() {
+        final View decor = getWindow().getDecorView();
+        decor.post(new Runnable() {
             @Override
             public void run() {
                 showOrUpdateDockPopup();
+            }
+        });
+        // Re-anchor cleanly on rotation, split-screen, or Samsung DeX window resizes.
+        decor.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            private int lastW = 0;
+            private int lastH = 0;
+
+            @Override
+            public void onLayoutChange(
+                    View v, int left, int top, int right, int bottom,
+                    int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int nw = right - left;
+                int nh = bottom - top;
+                if (nw > 0 && nh > 0 && (nw != lastW || nh != lastH)) {
+                    lastW = nw;
+                    lastH = nh;
+                    decor.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            showOrUpdateDockPopup();
+                        }
+                    });
+                }
             }
         });
 
@@ -420,6 +448,85 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
             prefs.edit().putBoolean(KEY_APPLIED_TOOLTIP_DELAY, true).apply();
         } catch (Exception ignored) {
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (getWindow() != null && getWindow().getDecorView() != null) {
+            getWindow().getDecorView().post(new Runnable() {
+                @Override
+                public void run() {
+                    showOrUpdateDockPopup();
+                }
+            });
+        }
+    }
+
+    /**
+     * Returns an install-unique stamp ("versionCode:lastUpdateTime") used by
+     * native app_glue.cpp to auto-refresh extracted Aseprite data/ assets
+     * whenever the user rebuilds or updates the APK.
+     */
+    public String getApkBuildStamp() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (pi != null) {
+                long vc = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                        ? pi.getLongVersionCode()
+                        : pi.versionCode;
+                return vc + ":" + pi.lastUpdateTime;
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    /** Thread-safe Android system clipboard read called from native clip_android.cpp. */
+    public String getClipboardTextFromNative() {
+        final String[] holder = new String[] { "" };
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null && cm.hasPrimaryClip()) {
+                        ClipData clip = cm.getPrimaryClip();
+                        if (clip != null && clip.getItemCount() > 0) {
+                            CharSequence cs = clip.getItemAt(0).coerceToText(AsepriteActivity.this);
+                            if (cs != null) {
+                                holder[0] = cs.toString();
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    latch.countDown();
+                }
+            }
+        });
+        try {
+            latch.await(250, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        return holder[0];
+    }
+
+    /** Thread-safe Android system clipboard write called from native clip_android.cpp. */
+    public void setClipboardTextFromNative(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Aseprite", text != null ? text : ""));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
     /** Called from native code via JNI when a stylus button/haptic event is detected. */
