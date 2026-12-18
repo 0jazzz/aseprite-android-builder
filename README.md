@@ -48,6 +48,7 @@ No emulation, no Wine/Winlator, no X11 container — it compiles the real C++ As
 
 - **Disk Space:** **~8.5 GB** measured (`deps/` 6.74 GB, `build/` 1.48 GB, `out/` 0.22 GB). Plan for **~12–15 GB free** during the build.
 - **Output APK Size:** **~27 MB** (`out/aseprite-android-debug.apk`).
+- **Tested Baseline:** Verified on **Aseprite `v1.3.18.6` (`a6667e23b`)** with Skia `aseprite-m124`, Android NDK `27.0.12077973`, and Android 16 (`arm64-v8a`).
 
 ---
 
@@ -139,13 +140,18 @@ adb shell am start -n org.aseprite.android/org.aseprite.android.AsepriteActivity
 
 ---
 
-## Updating to Future Aseprite Versions
+## Updating Aseprite or This Builder
+
+`build.py` does not auto-update git repositories on its own. Whenever a new Aseprite version or a new builder update comes out, pull both repos and run a fast incremental rebuild (`--skip-skia`):
 
 ```bash
+# 1. Update your local Aseprite checkout
 cd ../aseprite
 git pull && git submodule update --init --recursive
 
+# 2. Update aseprite-android-builder and rebuild (~1–1.5 min)
 cd ../aseprite-android-builder
+git pull
 python3 build.py --skip-skia --install
 ```
 
