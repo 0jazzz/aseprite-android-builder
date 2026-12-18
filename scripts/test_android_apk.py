@@ -269,7 +269,7 @@ def run_suite(adb: AdbRunner) -> list[TestResult]:
         adb.tap(58, 2220, wait=0.35) # Close Tablet Mod Menu
         adb.tap(58, 2330, wait=0.6)  # Bottom zone: Switch to PC Mode
         h_pc = adb.screen_hash()
-        adb.tap(50, 2350, wait=0.6)  # Tap bottom-left [RAIL] chip -> back to Tablet Mode
+        adb.tap(60, 2335, wait=0.6)  # Tap bottom-left [RAIL] chip -> back to Tablet Mode
         h_tab = adb.screen_hash()
         ok = (h_mod != h0) and (h_pc != h_mod) and (h_tab != h_pc) and bool(adb.pid())
         return ok, f"mod_menu_opened={h_mod != h0}, pc_mode={h_pc != h_mod}, back_tablet={h_tab != h_pc}"
@@ -293,7 +293,7 @@ def run_suite(adb: AdbRunner) -> list[TestResult]:
 
     # 8. Text Tool & FG Color Button IME triggers
     def t_text_and_hex_ime():
-        adb.tap(3325, 1870, wait=0.25, stylus=True)  # Text tool (1.5x tablet toolbar)
+        adb.key(48, wait=0.25)  # 'T' shortcut -> Text tool (avoids floating Preview window)
         adb.tap(1850, 1000, wait=0.8, stylus=True)
         shown_text, _ = adb.ime_state()
         adb.key(111, wait=0.3)
