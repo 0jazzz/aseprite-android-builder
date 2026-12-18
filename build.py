@@ -570,11 +570,13 @@ def package_apk(
             shutil.copy2(icu, assets_dir / "icudtl.dat")
             break
 
-    # Java -> DEX
-    java_file = repo_root / "android-app" / "java" / "org" / "aseprite" / "android" / "AsepriteActivity.java"
+    # Java -> DEX (compile all Java sources under android-app/java)
+    java_files = [str(p) for p in (repo_root / "android-app" / "java").rglob("*.java")]
+    if not java_files:
+        raise SystemExit("No .java files found under android-app/java")
     run_checked(
-        ["javac", "--release", "8", "-Xlint:-options", "-cp", str(android_jar), "-d", str(classes_dir), str(java_file)],
-        "Compiling AsepriteActivity.java",
+        ["javac", "--release", "8", "-Xlint:-options", "-cp", str(android_jar), "-d", str(classes_dir)] + java_files,
+        "Compiling Java sources",
     )
     class_files = [str(p) for p in classes_dir.rglob("*.class")]
     if not class_files:

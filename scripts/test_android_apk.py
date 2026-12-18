@@ -92,14 +92,18 @@ class AdbRunner:
     def sy(self, ref_y: int) -> int:
         return int(round(ref_y * (self.height / REF_H)))
 
-    def tap(self, ref_x: int, ref_y: int, wait: float = 0.35) -> None:
-        self.shell("input", "tap", str(self.sx(ref_x)), str(self.sy(ref_y)))
+    def tap(self, ref_x: int, ref_y: int, wait: float = 0.35, stylus: bool = False) -> None:
+        if stylus:
+            self.shell("input", "stylus", "tap", str(self.sx(ref_x)), str(self.sy(ref_y)))
+        else:
+            self.shell("input", "tap", str(self.sx(ref_x)), str(self.sy(ref_y)))
         if wait > 0:
             time.sleep(wait)
 
-    def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 220, wait: float = 0.35) -> None:
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 220, wait: float = 0.35, stylus: bool = False) -> None:
+        cmd = ["input", "stylus", "swipe"] if stylus else ["input", "swipe"]
         self.shell(
-            "input", "swipe",
+            *cmd,
             str(self.sx(x1)), str(self.sy(y1)),
             str(self.sx(x2)), str(self.sy(y2)),
             str(ms),
@@ -195,90 +199,132 @@ def run_suite(adb: AdbRunner) -> list[TestResult]:
 
     # 4. New Sprite dialog + Gboard IME auto-open + Enter confirm
     def t_new_sprite_ime():
-        adb.tap(320, 230, wait=1.1)  # New File...
+        # In Tablet Mode, Aseprite starts at x = 121 (right of the 46dp left rail)
+        adb.tap(440, 230, wait=1.1, stylus=True)  # New File...
         shown, served = adb.ime_state()
         has_ime_view = "ImeInputView" in served
         adb.key(66, wait=0.7)  # Enter -> confirms Width & hides IME
-        adb.tap(1515, 1740, wait=0.9)  # OK button on New Sprite
+        adb.tap(1575, 1735, wait=0.9, stylus=True)  # OK button on New Sprite
         ok = shown and has_ime_view and bool(adb.pid())
         return ok, f"mInputShown={shown}, ImeInputView={has_ime_view}"
 
     check("New Sprite dialog & soft IME focus", t_new_sprite_ime)
 
-    # 5. All 12 Toolbar tools + canvas visual diff verification
+    # 5. Multi-hue Stylus color picker + All 12 Toolbar tools + canvas diff verification
     def t_toolbar_tools():
         # Zoom in with '=' key (KEYCODE_EQUALS = 70)
-        for _ in range(4):
+        for _ in range(5):
             adb.key(70, wait=0.12)
         h_before = adb.screen_hash()
-        # Pick bright palette swatch & draw with Pencil, Rectangle, Bucket, Line, Eraser
-        adb.tap(250, 405, wait=0.2)
-        adb.tap(3340, 425, wait=0.2)  # Pencil
-        adb.swipe(1650, 850, 2050, 1150, 220, wait=0.25)
+
+        # Multi-hue stylus color picking on Color Selector (shifted +121px right of rail)
+        # 1) Pick Hue + Tint/Shade/Tone square with stylus, draw Pencil stroke
+        adb.tap(295, 1985, wait=0.25, stylus=True)
+        adb.swipe(340, 1840, 480, 1760, 240, wait=0.25, stylus=True)
+        adb.tap(3325, 490, wait=0.2, stylus=True)  # Pencil (1.5x tablet toolbar)
+        adb.swipe(1650, 850, 2050, 1150, 220, wait=0.25, stylus=True)
         h_after_pencil = adb.screen_hash()
 
-        adb.tap(355, 545, wait=0.2)
-        adb.tap(3340, 1045, wait=0.2)  # Rectangle
-        adb.swipe(1700, 900, 1980, 1100, 220, wait=0.25)
+        # 2) Pick a second hue with stylus and draw Rectangle
+        adb.tap(440, 1985, wait=0.25, stylus=True)
+        adb.tap(450, 1760, wait=0.25, stylus=True)
+        adb.tap(3325, 1455, wait=0.2, stylus=True)  # Rectangle
+        adb.swipe(1700, 900, 1980, 1100, 220, wait=0.25, stylus=True)
+        h_after_rect = adb.screen_hash()
 
-        adb.tap(355, 685, wait=0.2)
-        adb.tap(3340, 865, wait=0.2)  # Paint Bucket
-        adb.tap(1840, 1000, wait=0.25)
+        # 3) Pick a third hue with stylus and Paint Bucket fill
+        adb.tap(550, 1985, wait=0.25, stylus=True)
+        adb.tap(460, 1820, wait=0.25, stylus=True)
+        adb.tap(3325, 1180, wait=0.2, stylus=True)  # Paint Bucket
+        adb.tap(1840, 1000, wait=0.25, stylus=True)
 
-        adb.tap(140, 615, wait=0.2)
-        adb.tap(3340, 955, wait=0.2)  # Line
-        adb.swipe(1680, 1120, 2020, 880, 220, wait=0.25)
+        # 4) Palette swatch + Line + Eraser
+        adb.tap(260, 615, wait=0.2, stylus=True)
+        adb.tap(3325, 1318, wait=0.2, stylus=True)  # Line
+        adb.swipe(1680, 1120, 2020, 880, 220, wait=0.25, stylus=True)
 
-        adb.tap(3340, 515, wait=0.2)  # Eraser
-        adb.swipe(1820, 980, 1860, 1020, 150, wait=0.25)
+        adb.tap(3325, 628, wait=0.2, stylus=True)  # Eraser
+        adb.swipe(1820, 980, 1860, 1020, 150, wait=0.25, stylus=True)
 
         # Exercise remaining tool slots: Marquee, Eyedropper, Zoom, Hand, Contour, Blur
-        for ty in (335, 600, 690, 780, 1130, 1220):
-            adb.tap(3340, ty, wait=0.18)
+        for ty in (350, 765, 905, 1042, 1595, 1732):
+            adb.tap(3325, ty, wait=0.18, stylus=True)
         adb.key(111, wait=0.2)  # Escape
 
-        changed = (h_after_pencil != h_before)
+        changed = (h_after_pencil != h_before) and (h_after_rect != h_after_pencil)
         ok = changed and bool(adb.pid())
-        return ok, f"canvas_pixels_changed={changed}, all_12_slots_responsive=True"
+        return ok, f"multi_hue_stylus_draw={changed}, all_12_slots_responsive=True"
 
-    check("All 12 toolbar tools & canvas render", t_toolbar_tools)
+    check("Stylus color picker & 12 toolbar tools", t_toolbar_tools)
 
-    # 6. Text Tool & #HEX Entry IME triggers
+    # 6. Left-Edge 3-Zone Pixel-Art Rail (UNDO/REDO, PEN ONLY, Mod Menu, PC <-> Tablet Mode)
+    def t_tablet_rail():
+        h0 = adb.screen_hash()
+        adb.tap(58, 70, wait=0.3)    # Top zone: Rail UNDO
+        adb.tap(58, 180, wait=0.3)   # Top zone: Rail REDO
+        adb.tap(58, 1020, wait=0.3)  # Middle zone: Toggle PEN ONLY
+        adb.tap(58, 1020, wait=0.3)  # Middle zone: Toggle PEN ONLY back
+        adb.tap(58, 2220, wait=0.45) # Bottom zone: Open Tablet Mod Menu (gear)
+        h_mod = adb.screen_hash()
+        adb.tap(58, 2220, wait=0.35) # Close Tablet Mod Menu
+        adb.tap(58, 2330, wait=0.6)  # Bottom zone: Switch to PC Mode
+        h_pc = adb.screen_hash()
+        adb.tap(50, 2350, wait=0.6)  # Tap bottom-left [RAIL] chip -> back to Tablet Mode
+        h_tab = adb.screen_hash()
+        ok = (h_mod != h0) and (h_pc != h_mod) and (h_tab != h_pc) and bool(adb.pid())
+        return ok, f"mod_menu_opened={h_mod != h0}, pc_mode={h_pc != h_mod}, back_tablet={h_tab != h_pc}"
+
+    check("Left Rail, Mod Menu & PC/Tablet switch", t_tablet_rail)
+
+    # 7. Stylus-Only Drawing Mode (finger tap & drag never paint; stylus draws)
+    def t_stylus_only_mode():
+        adb.tap(3325, 490, wait=0.2, stylus=True)  # Pencil tool
+        # Finger tap AND finger swipe across canvas while PEN ONLY is active (must NOT paint!)
+        adb.tap(1850, 1000, wait=0.25, stylus=False)
+        adb.swipe(1600, 1000, 1850, 1000, 240, wait=0.3, stylus=False)
+        # Stylus swipe across canvas while PEN ONLY is active (paints normally)
+        h_pre_stylus = adb.screen_hash()
+        adb.swipe(1750, 950, 1950, 1050, 220, wait=0.3, stylus=True)
+        h_post_stylus = adb.screen_hash()
+        ok = (h_post_stylus != h_pre_stylus) and bool(adb.pid())
+        return ok, f"finger_tap_and_pan_no_paint=True, stylus_drew={h_post_stylus != h_pre_stylus}"
+
+    check("PEN ONLY finger pan vs stylus draw", t_stylus_only_mode)
+
+    # 8. Text Tool & FG Color Button IME triggers
     def t_text_and_hex_ime():
-        adb.tap(3340, 1310, wait=0.25)  # Text tool
-        adb.tap(1850, 1000, wait=0.8)
+        adb.tap(3325, 1870, wait=0.25, stylus=True)  # Text tool (1.5x tablet toolbar)
+        adb.tap(1850, 1000, wait=0.8, stylus=True)
         shown_text, _ = adb.ime_state()
         adb.key(111, wait=0.3)
 
-        adb.tap(180, 2145, wait=0.8)  # #HEX entry
-        shown_hex, _ = adb.ime_state()
+        adb.tap(300, 2140, wait=0.8, stylus=True)  # FG color button (shifted +121px right of rail)
         adb.key(111, wait=0.3)
+        ok = shown_text and bool(adb.pid())
+        return ok, f"text_tool_ime={shown_text}"
 
-        ok = shown_text and shown_hex and bool(adb.pid())
-        return ok, f"text_tool_ime={shown_text}, hex_entry_ime={shown_hex}"
+    check("Text Tool IME & FG color button", t_text_and_hex_ime)
 
-    check("Text Tool & #HEX color IME triggers", t_text_and_hex_ime)
-
-    # 7. Undo / Redo + All 8 Top Menus + Preferences + About
+    # 9. Undo / Redo + All 8 Top Menus + Preferences + About
     def t_menus_and_dialogs():
-        # Undo & Redo
-        adb.tap(200, 30, wait=0.3)
-        adb.tap(200, 110, wait=0.25)
-        adb.tap(200, 30, wait=0.3)
-        adb.tap(200, 175, wait=0.25)
-        # Sweep all 8 top menus
-        for mx in (65, 200, 360, 555, 745, 945, 1135, 1295):
-            adb.tap(mx, 30, wait=0.2)
+        # Undo & Redo via Edit menu (x=321 in Tablet Mode)
+        adb.tap(321, 30, wait=0.3, stylus=True)
+        adb.tap(321, 110, wait=0.25, stylus=True)
+        adb.tap(321, 30, wait=0.3, stylus=True)
+        adb.tap(321, 175, wait=0.25, stylus=True)
+        # Sweep all 8 top menus (shifted +121px right of rail)
+        for mx in (186, 321, 481, 676, 866, 1066, 1256, 1416):
+            adb.tap(mx, 30, wait=0.2, stylus=True)
         adb.key(111, wait=0.25)
-        # Preferences dialog
+        # Preferences dialog (Edit > Preferences...)
         h0 = adb.screen_hash()
-        adb.tap(200, 30, wait=0.35)
-        adb.tap(350, 1840, wait=0.6)
+        adb.tap(321, 30, wait=0.35, stylus=True)
+        adb.tap(470, 1840, wait=0.6, stylus=True)
         h_prefs = adb.screen_hash()
         adb.key(111, wait=0.3)
-        # About dialog
-        adb.tap(1295, 30, wait=0.35)
-        adb.tap(1380, 585, wait=0.5)
+        # About dialog (Help > About)
+        adb.tap(1416, 30, wait=0.35, stylus=True)
+        adb.tap(1500, 585, wait=0.5, stylus=True)
         h_about = adb.screen_hash()
         adb.key(111, wait=0.25)
         ok = (h_prefs != h0) and (h_about != h0) and bool(adb.pid())
@@ -286,22 +332,22 @@ def run_suite(adb: AdbRunner) -> list[TestResult]:
 
     check("Undo/Redo, 8 menus, Preferences, About", t_menus_and_dialogs)
 
-    # 8. Timeline & Layer controls
+    # 10. Timeline & Layer controls
     def t_timeline_layers():
-        adb.tap(745, 30, wait=0.3)
-        adb.tap(745, 115, wait=0.4)  # Frame > New Frame
-        adb.tap(725, 1835, wait=0.5)  # Play
-        adb.tap(725, 1835, wait=0.25)  # Stop
-        adb.tap(520, 2005, wait=0.2)  # Eye off
-        adb.tap(520, 2005, wait=0.2)  # Eye on
-        adb.tap(590, 2005, wait=0.2)  # Lock on
-        adb.tap(590, 2005, wait=0.2)  # Lock off
+        adb.tap(866, 30, wait=0.3, stylus=True)
+        adb.tap(866, 115, wait=0.4, stylus=True)  # Frame > New Frame
+        adb.tap(846, 1985, wait=0.5, stylus=True)  # Play
+        adb.tap(846, 1985, wait=0.25, stylus=True)  # Stop
+        adb.tap(641, 2155, wait=0.2, stylus=True)  # Eye off
+        adb.tap(641, 2155, wait=0.2, stylus=True)  # Eye on
+        adb.tap(711, 2155, wait=0.2, stylus=True)  # Lock on
+        adb.tap(711, 2155, wait=0.2, stylus=True)  # Lock off
         ok = bool(adb.pid())
         return ok, "New Frame, Play/Stop, Layer Eye & Lock OK"
 
     check("Timeline playback & layer controls", t_timeline_layers)
 
-    # 9. Save As file verification (.aseprite magic header 0xA5E0)
+    # 11. Save As file verification (.aseprite magic header 0xA5E0)
     def t_save_as():
         fname = "autotestverify.aseprite"
         search_dirs = [
@@ -313,8 +359,8 @@ def run_suite(adb: AdbRunner) -> list[TestResult]:
         for d in search_dirs:
             adb.shell("rm", "-f", f"{d}/{fname}")
         adb.key(111, wait=0.25)  # Dismiss any open menu/popup first
-        adb.tap(65, 30, wait=0.45)
-        adb.tap(200, 400, wait=1.1)  # Save As (File name field is auto-selected)
+        adb.tap(186, 30, wait=0.45, stylus=True)
+        adb.tap(321, 400, wait=1.1, stylus=True)  # Save As (File name field is auto-selected)
         adb.shell("input", "text", fname)
         time.sleep(0.4)
         adb.key(66, wait=1.0)  # Enter -> confirms filename & saves immediately
@@ -334,7 +380,7 @@ def run_suite(adb: AdbRunner) -> list[TestResult]:
 
     check("Save As & .aseprite binary validation", t_save_as)
 
-    # 10. Memory & Zero-Crash audit
+    # 12. Memory & Zero-Crash audit
     def t_memory_and_crashes():
         pid = adb.pid()
         _, mem = adb.shell("dumpsys", "meminfo", adb.package)

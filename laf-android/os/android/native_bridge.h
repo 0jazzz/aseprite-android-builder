@@ -32,6 +32,7 @@ enum class NativeKind {
   ActivityDestroyed,
   Input,
   TextCommit,
+  LeftInsetChanged,
 };
 
 struct NativeEvent {
@@ -91,6 +92,23 @@ bool waitForNativeWindow(int timeoutMs, ANativeWindow** outWindow, int& outWidth
 
 // Current native window size snapshot (0x0 when unknown).
 void windowSize(int& width, int& height);
+
+// Left physical-pixel inset reserved for the Tablet Mode vertical icon rail (0 in PC Mode).
+int leftInsetPx();
+
+// Tablet Mode input controls (thread-safe atomics read by WindowAndroid).
+bool stylusOnlyDraw();
+bool palmRejectOnHover();
+bool multiFingerUndo();
+int stylusPrimaryAction();
+int stylusSecondaryAction();
+int32_t stickyMetaState();
+void setStylusProximityActive(bool active);
+bool lastInputWasFinger();
+void setLastInputWasFinger(bool isFinger);
+
+// Reports a detected stylus button / haptic event to Java Mod Menu tester.
+void notifyStylusInputDetected(const std::string& label);
 
 // Shows/hides the soft keyboard via JNI (AsepriteActivity).
 void setSoftKeyboardVisible(bool visible);

@@ -16,8 +16,17 @@ No emulation, no Wine/Winlator, no X11 container — it compiles the real C++ As
 
 ## Key Features
 
-- **Native Performance:** ~94 ms cold start, ~30 ms hot resume, ~66 MB idle RAM (measured on OnePlus Pad 3 / Snapdragon 8 Elite, Android 16 — your mileage may vary depending on your device).
-- **Stylus & Touch First:** Native Android stylus pressure, eraser-end detection, barrel buttons (right/middle click), hover preview, plus two-finger pan and pinch-to-zoom.
+- **Native Performance:** ~94–111 ms cold start, ~30 ms hot resume, ~70 MB RAM (measured on OnePlus Pad 3 / Snapdragon 8 Elite, Android 16 — your mileage may vary depending on your device).
+- **Tablet Mode & PC Mode (Aseprite-Native Pixel-Art Left Rail):**
+  - Sleek `46dp` **Left-Edge Pixel-Art Icon Rail** with hand-crafted 11×11 pixel-art icons (`Undo`, `Redo`, `Shift`, `Eyedropper/Alt`, `Hand/Space`, `Pen-Only`, `Timeline`, `Keyboard`, `...`) plus a compact expandable `...` drawer (`CTRL Hold`, `Flip H/V`, `Deselect`, `Grid`, `Preview`, `Save`, `PC Mode`).
+  - **Zero bottom bar** (no palm interference, no Android navigation-pill clash) — Aseprite's native viewport cleanly reserves the left rail width so nothing overlaps the color picker or canvas.
+  - **Auto-Synced Light & Dark Themes:** Reads Aseprite's active theme from `aseprite.ini` and matches Aseprite's exact Light (`#7D929E` / `#D3CBBE`) and Dark (`#1D1E22` / `#2C2C30` / `#E1B85F`) pixel-art palettes automatically.
+  - **Instant PC Mode Switch:** Tap `... → PC MODE` to reclaim 100% full-screen desktop Aseprite with a tiny bottom-left `[RAIL]` icon chip to return anytime.
+- **Pro Stylus Engine & Touch Gestures:**
+  - **Stylus-Only Drawing (`PEN ONLY`):** When active, fingers tap UI buttons and drag/pinch to pan & zoom without ever making stray strokes — only the stylus paints.
+  - **Hardware Palm Rejection & 240 Hz History:** Native `TOOL_TYPE_STYLUS` / `TOOL_TYPE_ERASER` priority ignores simultaneous palm touches and replays batched `AMotionEvent` historical samples for smooth fast curves.
+  - **Accurate Color Picking:** Fixes stylus hover-exit clearing of Aseprite's `mouse_widget` and tightens double-click thresholds so tapping/dragging on the Color Selector always picks the exact color.
+  - **Multi-Finger Gestures:** 2-finger pan & pinch-to-zoom, 2-finger quick tap = **Undo** (`Ctrl+Z`), 3-finger quick tap = **Redo** (`Ctrl+Y`).
 - **Working On-Screen & Hardware Keyboards:** Custom `ImeInputView` + `BaseInputConnection` bridge (`IME_FLAG_NO_EXTRACT_UI`) so Gboard stays docked/floating without covering Aseprite dialogs — full UTF-8 typing, Backspace, Done, and hardware keyboard shortcuts work in file names, `#HEX` color fields, and the Text tool.
 - **Built-In In-App File Management:** Uses Aseprite's own file dialog directly over Android storage (no external SAF picker). Grants opt-in **All files access** once so you can save/open/export `.aseprite`, `.gif`, `.png`, and sprite sheets (`.png` + `.json`) in any shared folder (e.g. `/sdcard/Aseprite/`) for easy USB/ADB sync with your PC.
 - **Full Lua 5.4 Scripting (API v42):** Run desktop Aseprite Lua scripts directly on Android.

@@ -24,6 +24,7 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdarg>
 #include <chrono>
 #include <condition_variable>
@@ -65,6 +66,16 @@ struct AppGlue {
   bool inputThreadStop = false;
 
   bool workerStarted = false;
+
+  std::atomic<int> leftInsetPx{0};
+  std::atomic<bool> stylusOnlyDraw{false};
+  std::atomic<bool> palmRejectOnHover{true};
+  std::atomic<bool> multiFingerUndo{true};
+  std::atomic<int> stylusPrimaryAction{0};   // 0=Brush/Eraser, 1=Eyedropper, 2=Undo, 3=RightClick, 4=Pan, 5=Off
+  std::atomic<int> stylusSecondaryAction{1}; // default Eyedropper for secondary barrel button
+  std::atomic<bool> stylusInProximity{false};
+  std::atomic<bool> lastInputWasFinger{false};
+  std::atomic<int32_t> stickyMetaState{0};
 };
 
 AppGlue& glue()
@@ -376,18 +387,60 @@ void setupEnvironment(AppGlue& g)
   ::chdir(g.filesDir.c_str());
 }
 
-NativeEvent snapshotMotion(const AInputEvent* event)
+NativeEvent snapshotMotion(const AInputEvent* event, int historyIndex = -1)
 {
   NativeEvent ne;
   ne.kind = NativeKind::Input;
   ne.inputType = AINPUT_EVENT_TYPE_MOTION;
   ne.action = AMotionEvent_getAction(event);
-  ne.pointerCount = int(AMotionEvent_getPointerCount(event));
+  const int32_t rawCount = int32_t(AMotionEvent_getPointerCount(event));
+  ne.pointerCount = rawCount;
   ne.actionPointerIndex = int((ne.action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
                               AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
-  ne.x = AMotionEvent_getX(event, 0);
-  ne.y = AMotionEvent_getY(event, 0);
-  if (ne.pointerCount > 1) {
+
+  // Hardware-level palm rejection: if ANY active pointer is a stylus or
+  // eraser, prioritize that stylus pointer as the sole pointer and ignore
+  // simultaneous palm/finger touches (prevents palm+stylus pinch glitches
+  // and wrong-coordinate color-picker taps).
+  int primaryIdx = 0;
+  bool foundStylus = false;
+  for (int i = 0; i < rawCount; ++i) {
+    const int32_t tt = AMotionEvent_getToolType(event, size_t(i));
+    if (tt == AMOTION_EVENT_TOOL_TYPE_STYLUS || tt == AMOTION_EVENT_TOOL_TYPE_ERASER) {
+      primaryIdx = i;
+      foundStylus = true;
+      break;
+    }
+  }
+
+  if (foundStylus && rawCount > 1) {
+    const int32_t actMask = ne.action & AMOTION_EVENT_ACTION_MASK;
+    if (actMask == AMOTION_EVENT_ACTION_POINTER_DOWN && ne.actionPointerIndex == primaryIdx) {
+      ne.action = AMOTION_EVENT_ACTION_DOWN;
+    }
+    else if (actMask == AMOTION_EVENT_ACTION_POINTER_UP && ne.actionPointerIndex == primaryIdx) {
+      ne.action = AMOTION_EVENT_ACTION_UP;
+    }
+    else if (actMask == AMOTION_EVENT_ACTION_POINTER_DOWN || actMask == AMOTION_EVENT_ACTION_POINTER_UP) {
+      // A palm/finger went down or up while stylus is active: treat as stylus move.
+      ne.action = AMOTION_EVENT_ACTION_MOVE;
+    }
+    ne.pointerCount = 1;
+    ne.actionPointerIndex = 0;
+  }
+
+  if (historyIndex >= 0) {
+    ne.x = AMotionEvent_getHistoricalX(event, size_t(primaryIdx), size_t(historyIndex));
+    ne.y = AMotionEvent_getHistoricalY(event, size_t(primaryIdx), size_t(historyIndex));
+    ne.pressure = AMotionEvent_getHistoricalAxisValue(event, AMOTION_EVENT_AXIS_PRESSURE, size_t(primaryIdx), size_t(historyIndex));
+  }
+  else {
+    ne.x = AMotionEvent_getX(event, size_t(primaryIdx));
+    ne.y = AMotionEvent_getY(event, size_t(primaryIdx));
+    ne.pressure = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_PRESSURE, size_t(primaryIdx));
+  }
+
+  if (ne.pointerCount > 1 && !foundStylus) {
     ne.x2 = AMotionEvent_getX(event, 1);
     ne.y2 = AMotionEvent_getY(event, 1);
   }
@@ -395,8 +448,7 @@ NativeEvent snapshotMotion(const AInputEvent* event)
     ne.x2 = ne.x;
     ne.y2 = ne.y;
   }
-  ne.pressure = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_PRESSURE, 0);
-  ne.toolType = AMotionEvent_getToolType(event, 0);
+  ne.toolType = AMotionEvent_getToolType(event, size_t(primaryIdx));
   ne.buttonState = AMotionEvent_getButtonState(event);
   // AMotionEvent_getActionButton() needs API 33 (we target API 28):
   // resolve it lazily at runtime and fall back to the button state.
@@ -411,8 +463,8 @@ NativeEvent snapshotMotion(const AInputEvent* event)
     ne.actionButton = getActionButton ? getActionButton(event) : ne.buttonState;
   }
   ne.metaState = AMotionEvent_getMetaState(event);
-  ne.vscroll = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
-  ne.hscroll = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HSCROLL, 0);
+  ne.vscroll = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, size_t(primaryIdx));
+  ne.hscroll = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HSCROLL, size_t(primaryIdx));
   return ne;
 }
 
@@ -445,8 +497,16 @@ int inputQueueCallback(int /*fd*/, int /*events*/, void* data)
   AInputEvent* event = nullptr;
   while (AInputQueue_getEvent(queue, &event) >= 0) {
     int32_t type = AInputEvent_getType(event);
-    if (type == AINPUT_EVENT_TYPE_MOTION)
-      os::android_bridge::pushNativeEvent(snapshotMotion(event));
+    if (type == AINPUT_EVENT_TYPE_MOTION) {
+      const int32_t actMask = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+      if (actMask == AMOTION_EVENT_ACTION_MOVE) {
+        // Replay batched high-Hz stylus/touch historical points for smooth curves.
+        const size_t histCount = AMotionEvent_getHistorySize(event);
+        for (size_t h = 0; h < histCount; ++h)
+          os::android_bridge::pushNativeEvent(snapshotMotion(event, int(h)));
+      }
+      os::android_bridge::pushNativeEvent(snapshotMotion(event, -1));
+    }
     else if (type == AINPUT_EVENT_TYPE_KEY)
       os::android_bridge::pushNativeEvent(snapshotKey(event));
     AInputQueue_finishEvent(queue, event, 1);
@@ -805,6 +865,79 @@ void windowSize(int& width, int& height)
   height = g.windowHeight;
 }
 
+int leftInsetPx()
+{
+  return glue().leftInsetPx.load(std::memory_order_relaxed);
+}
+
+bool stylusOnlyDraw()
+{
+  return glue().stylusOnlyDraw.load(std::memory_order_relaxed);
+}
+
+bool palmRejectOnHover()
+{
+  return glue().palmRejectOnHover.load(std::memory_order_relaxed);
+}
+
+bool multiFingerUndo()
+{
+  return glue().multiFingerUndo.load(std::memory_order_relaxed);
+}
+
+int stylusPrimaryAction()
+{
+  return glue().stylusPrimaryAction.load(std::memory_order_relaxed);
+}
+
+int stylusSecondaryAction()
+{
+  return glue().stylusSecondaryAction.load(std::memory_order_relaxed);
+}
+
+int32_t stickyMetaState()
+{
+  return glue().stickyMetaState.load(std::memory_order_relaxed);
+}
+
+void setStylusProximityActive(bool active)
+{
+  glue().stylusInProximity.store(active, std::memory_order_relaxed);
+}
+
+bool lastInputWasFinger()
+{
+  return glue().lastInputWasFinger.load(std::memory_order_relaxed);
+}
+
+void setLastInputWasFinger(bool isFinger)
+{
+  glue().lastInputWasFinger.store(isFinger, std::memory_order_relaxed);
+}
+
+void notifyStylusInputDetected(const std::string& label)
+{
+  AppGlue& g = glue();
+  JNIEnv* env = getEnv(g);
+  if (!env || !g.activity)
+    return;
+  jclass clazz = env->GetObjectClass(g.activity->clazz);
+  if (!clazz)
+    return;
+  jmethodID mid = env->GetMethodID(clazz, "postStylusInputDetected", "(Ljava/lang/String;)V");
+  if (!mid) {
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    return;
+  }
+  jstring jlabel = env->NewStringUTF(label.c_str());
+  env->CallVoidMethod(g.activity->clazz, mid, jlabel);
+  if (jlabel)
+    env->DeleteLocalRef(jlabel);
+  if (env->ExceptionCheck())
+    env->ExceptionClear();
+}
+
 void setSoftKeyboardVisible(bool visible)
 {
   AppGlue& g = glue();
@@ -896,6 +1029,73 @@ void JNICALL jniOnImeKey(JNIEnv* /*env*/,
   pushNativeEvent(ne);
 }
 
+void JNICALL jniSetLeftInset(JNIEnv* /*env*/, jclass /*clazz*/, jint insetPx)
+{
+  const int clamped = insetPx > 0 ? int(insetPx) : 0;
+  glue().leftInsetPx.store(clamped, std::memory_order_relaxed);
+  NativeEvent ne;
+  ne.kind = NativeKind::LeftInsetChanged;
+  ne.width = clamped;
+  pushNativeEvent(ne);
+}
+
+void JNICALL jniSetStylusOnlyDraw(JNIEnv* /*env*/, jclass /*clazz*/, jboolean enabled)
+{
+  glue().stylusOnlyDraw.store(enabled != JNI_FALSE, std::memory_order_relaxed);
+}
+
+void JNICALL jniSetPalmRejectOnHover(JNIEnv* /*env*/, jclass /*clazz*/, jboolean enabled)
+{
+  glue().palmRejectOnHover.store(enabled != JNI_FALSE, std::memory_order_relaxed);
+}
+
+void JNICALL jniSetMultiFingerUndo(JNIEnv* /*env*/, jclass /*clazz*/, jboolean enabled)
+{
+  glue().multiFingerUndo.store(enabled != JNI_FALSE, std::memory_order_relaxed);
+}
+
+void JNICALL jniSetStylusButtonActions(JNIEnv* /*env*/, jclass /*clazz*/, jint primaryAction, jint secondaryAction)
+{
+  glue().stylusPrimaryAction.store(int(primaryAction), std::memory_order_relaxed);
+  glue().stylusSecondaryAction.store(int(secondaryAction), std::memory_order_relaxed);
+}
+
+jboolean JNICALL jniIsStylusInProximity(JNIEnv* /*env*/, jclass /*clazz*/)
+{
+  return glue().stylusInProximity.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+
+void JNICALL jniSetStickyModifiers(JNIEnv* /*env*/, jclass /*clazz*/, jint metaState)
+{
+  glue().stickyMetaState.store(int32_t(metaState), std::memory_order_relaxed);
+}
+
+void JNICALL jniSendShortcut(JNIEnv* /*env*/, jclass /*clazz*/, jint keyCode, jint metaState)
+{
+  auto sendKey = [&](int32_t act, int32_t kc, int32_t meta) {
+    NativeEvent ne;
+    ne.kind = NativeKind::Input;
+    ne.inputType = AINPUT_EVENT_TYPE_KEY;
+    ne.action = act;
+    ne.keycode = kc;
+    ne.metaState = meta;
+    if (act == AKEY_EVENT_ACTION_DOWN)
+      ne.unicodeChar = os::android_keycode_to_unicode(kc, meta);
+    pushNativeEvent(ne);
+  };
+
+  if (metaState & AMETA_CTRL_ON) sendKey(AKEY_EVENT_ACTION_DOWN, AKEYCODE_CTRL_LEFT, metaState);
+  if (metaState & AMETA_SHIFT_ON) sendKey(AKEY_EVENT_ACTION_DOWN, AKEYCODE_SHIFT_LEFT, metaState);
+  if (metaState & AMETA_ALT_ON) sendKey(AKEY_EVENT_ACTION_DOWN, AKEYCODE_ALT_LEFT, metaState);
+
+  sendKey(AKEY_EVENT_ACTION_DOWN, keyCode, metaState);
+  sendKey(AKEY_EVENT_ACTION_UP, keyCode, metaState);
+
+  if (metaState & AMETA_ALT_ON) sendKey(AKEY_EVENT_ACTION_UP, AKEYCODE_ALT_LEFT, 0);
+  if (metaState & AMETA_SHIFT_ON) sendKey(AKEY_EVENT_ACTION_UP, AKEYCODE_SHIFT_LEFT, 0);
+  if (metaState & AMETA_CTRL_ON) sendKey(AKEY_EVENT_ACTION_UP, AKEYCODE_CTRL_LEFT, 0);
+}
+
 void registerImeNatives(JNIEnv* env, jobject activityObj)
 {
   if (!env || !activityObj)
@@ -907,6 +1107,14 @@ void registerImeNatives(JNIEnv* env, jobject activityObj)
     {"nativeOnTextCommit", "(Ljava/lang/String;)V", reinterpret_cast<void*>(&jniOnTextCommit)},
     {"nativeOnDeleteBackward", "(I)V", reinterpret_cast<void*>(&jniOnDeleteBackward)},
     {"nativeOnImeKey", "(IIII)V", reinterpret_cast<void*>(&jniOnImeKey)},
+    {"nativeSetLeftInset", "(I)V", reinterpret_cast<void*>(&jniSetLeftInset)},
+    {"nativeSetStylusOnlyDraw", "(Z)V", reinterpret_cast<void*>(&jniSetStylusOnlyDraw)},
+    {"nativeSetPalmRejectOnHover", "(Z)V", reinterpret_cast<void*>(&jniSetPalmRejectOnHover)},
+    {"nativeSetMultiFingerUndo", "(Z)V", reinterpret_cast<void*>(&jniSetMultiFingerUndo)},
+    {"nativeSetStylusButtonActions", "(II)V", reinterpret_cast<void*>(&jniSetStylusButtonActions)},
+    {"nativeIsStylusInProximity", "()Z", reinterpret_cast<void*>(&jniIsStylusInProximity)},
+    {"nativeSetStickyModifiers", "(I)V", reinterpret_cast<void*>(&jniSetStickyModifiers)},
+    {"nativeSendShortcut", "(II)V", reinterpret_cast<void*>(&jniSendShortcut)},
   };
   const jint rc = env->RegisterNatives(clazz, kMethods, sizeof(kMethods) / sizeof(kMethods[0]));
   if (rc != JNI_OK || env->ExceptionCheck()) {

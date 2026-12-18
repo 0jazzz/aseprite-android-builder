@@ -92,6 +92,75 @@ def adapt_x11_guards(text: str) -> str:
     return text
 
 
+def adapt_toolbar_tablet_size(text: str) -> str:
+    if "#ifdef __ANDROID__" in text and "getToolIconSize" in text:
+        return text
+    pattern = re.compile(
+        r"(if\s*\(icon\)\s*\r?\n[ \t]*return\s+Size\(icon->width\(\),\s*icon->height\(\)\);)",
+        re.MULTILINE,
+    )
+    replacement = (
+        "if (icon) {\n"
+        "#ifdef __ANDROID__\n"
+        "    return Size((icon->width() * 3) / 2, (icon->height() * 3) / 2);\n"
+        "#else\n"
+        "    return Size(icon->width(), icon->height());\n"
+        "#endif\n"
+        "  }"
+    )
+    return pattern.sub(replacement, text, count=1)
+
+
+def adapt_standby_stylus_only(text: str) -> str:
+    if "os::android_bridge::stylusOnlyDraw" in text:
+        return text
+    header_inc = '#ifdef __ANDROID__\n  #include "os/android/native_bridge.h"\n#endif\n'
+    text = re.sub(
+        r'(#include "app/ui/editor/standby_state\.h"\r?\n)',
+        r"\1" + header_inc,
+        text,
+        count=1,
+    )
+    pattern = re.compile(
+        r"(bool StandbyState::onMouseDown\(Editor\* editor, MouseMessage\* msg\)\r?\n\{)",
+        re.MULTILINE,
+    )
+    guard = (
+        r"\1"
+        "\n#ifdef __ANDROID__\n"
+        "  if (msg->pointerType() == ui::PointerType::Touch && os::android_bridge::stylusOnlyDraw())\n"
+        "    return true;\n"
+        "#endif"
+    )
+    return pattern.sub(guard, text, count=1)
+
+
+def adapt_editor_hide_finger_preview(text: str) -> str:
+    if "os::android_bridge::lastInputWasFinger" in text:
+        return text
+    header_inc = '#ifdef __ANDROID__\n  #include "os/android/native_bridge.h"\n#endif\n'
+    text = re.sub(
+        r'(#include "app/ui/editor/editor\.h"\r?\n)',
+        r"\1" + header_inc,
+        text,
+        count=1,
+    )
+    pattern = re.compile(
+        r"(void Editor::showBrushPreview\(const gfx::Point& screenPos\)\r?\n\{)",
+        re.MULTILINE,
+    )
+    guard = (
+        r"\1"
+        "\n#ifdef __ANDROID__\n"
+        "  if (os::android_bridge::lastInputWasFinger()) {\n"
+        "    m_brushPreview.hide();\n"
+        "    return;\n"
+        "  }\n"
+        "#endif"
+    )
+    return pattern.sub(guard, text, count=1)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_aseprite_android.py <staging_aseprite_dir>", file=sys.stderr)
@@ -103,6 +172,21 @@ def main() -> int:
         os.path.join(root, "src", "app", "file_selector.cpp"),
         adapt_x11_guards,
         "src/app/file_selector.cpp",
+    )
+    patch_file(
+        os.path.join(root, "src", "app", "ui", "toolbar.cpp"),
+        adapt_toolbar_tablet_size,
+        "src/app/ui/toolbar.cpp",
+    )
+    patch_file(
+        os.path.join(root, "src", "app", "ui", "editor", "standby_state.cpp"),
+        adapt_standby_stylus_only,
+        "src/app/ui/editor/standby_state.cpp",
+    )
+    patch_file(
+        os.path.join(root, "src", "app", "ui", "editor", "editor.cpp"),
+        adapt_editor_hide_finger_preview,
+        "src/app/ui/editor/editor.cpp",
     )
     return 0
 

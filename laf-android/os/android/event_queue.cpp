@@ -143,6 +143,9 @@ void EventQueueAndroid::getEvent(Event& ev, double timeout)
       ++converted;
     }
 
+    if (WindowAndroid* w = WindowAndroid::activeWindow())
+      w->tickPendingHoverLeave();
+
     if (tryPopEvent(ev))
       return;
 
@@ -156,7 +159,10 @@ void EventQueueAndroid::getEvent(Event& ev, double timeout)
     if (!m_nativeEvents.empty() || !m_events.empty())
       continue;
     if (infinite) {
-      m_cv.wait(lock);
+      if (WindowAndroid* w = WindowAndroid::activeWindow(); w && w->hasPendingHoverLeave())
+        m_cv.wait_for(lock, std::chrono::milliseconds(45));
+      else
+        m_cv.wait(lock);
     }
     else {
       m_cv.wait_for(lock, deadline - now);
@@ -253,6 +259,11 @@ void EventQueueAndroid::processNativeEvent(const android_bridge::NativeEvent& ne
     case android_bridge::NativeKind::TextCommit:
       if (window && !ne.text.empty())
         window->processTextCommit(ne.text);
+      break;
+
+    case android_bridge::NativeKind::LeftInsetChanged:
+      if (window)
+        window->applyLeftInset(ne.width);
       break;
   }
 }

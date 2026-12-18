@@ -58,18 +58,18 @@ void SkiaWindowAndroid::onPaint(const gfx::Rect& rc)
     return;
 
   const int scale = std::max(1, this->scale());
-  const int32_t windowWidth = ANativeWindow_getWidth(nativeWindow);
+  const int32_t rawWindowWidth = ANativeWindow_getWidth(nativeWindow);
   const int32_t windowHeight = ANativeWindow_getHeight(nativeWindow);
+  const int32_t leftInset = std::max(0, android_bridge::leftInsetPx());
+  const int32_t windowWidth = std::max<int32_t>(64, rawWindowWidth - leftInset);
   if (windowWidth <= 0 || windowHeight <= 0)
     return;
 
-  // Give Android the exact region we intend to update. The returned
-  // region can be larger (e.g. when another buffer is dequeued), and
-  // every pixel in that returned region must be redrawn before posting.
+  // Give Android the exact region we intend to update (shifted right by leftInset).
   ARect dirty;
-  dirty.left = std::max<int32_t>(0, rc.x);
+  dirty.left = std::max<int32_t>(leftInset, leftInset + rc.x);
   dirty.top = std::max<int32_t>(0, rc.y);
-  dirty.right = std::min<int32_t>(windowWidth, int64_t(rc.x) + rc.w);
+  dirty.right = std::min<int32_t>(rawWindowWidth, int64_t(leftInset) + rc.x + rc.w);
   dirty.bottom = std::min<int32_t>(windowHeight, int64_t(rc.y) + rc.h);
   if (dirty.left >= dirty.right || dirty.top >= dirty.bottom)
     return;
@@ -147,8 +147,10 @@ void SkiaWindowAndroid::onPaint(const gfx::Rect& rc)
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrc);
     const SkRect srcRect = SkRect::MakeWH(SkScalar(bitmap.width()), SkScalar(bitmap.height()));
-    const SkRect dstRect = SkRect::MakeWH(SkScalar(bitmap.width() * scale),
-                                          SkScalar(bitmap.height() * scale));
+    const SkRect dstRect = SkRect::MakeXYWH(SkScalar(leftInset),
+                                            0.0f,
+                                            SkScalar(bitmap.width() * scale),
+                                            SkScalar(bitmap.height() * scale));
     canvas.drawImageRect(image,
                          srcRect,
                          dstRect,

@@ -178,10 +178,11 @@ else {
 }
 
 # ------------------------------------------------------------------- java
-$javaFile = Join-Path $repoRoot "android-app\java\org\aseprite\android\AsepriteActivity.java"
+$javaFiles = @(Get-ChildItem (Join-Path $repoRoot "android-app\java") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+if (-not $javaFiles) { throw "No .java files found under android-app\java" }
 # Java 8 bytecode is universally accepted by d8, including when a much newer
 # JDK is installed. --release also prevents accidental use of newer JDK APIs.
-Invoke-Checked javac @("--release", "8", "-Xlint:-options", "-cp", $androidJar, "-d", $classesDir, $javaFile) "Compiling AsepriteActivity.java"
+Invoke-Checked javac (@("--release", "8", "-Xlint:-options", "-cp", $androidJar, "-d", $classesDir) + $javaFiles) "Compiling Java sources"
 # d8 accepts .class files directly (a directory argument is rejected). Supply
 # android.jar as a library too, so it can desugar NativeActivity subclasses.
 $classFiles = Get-ChildItem $classesDir -Recurse -Filter "*.class" | Select-Object -ExpandProperty FullName
