@@ -16,7 +16,7 @@ No emulation, no Wine/Winlator, no X11 container — it compiles the real C++ As
 
 ## Key Features
 
-- **Native Performance:** ~94 ms cold start, ~30 ms hot resume, ~66 MB idle RAM (measured on OnePlus Pad 3 / Snapdragon 8 Elite, Android 16).
+- **Native Performance:** ~94 ms cold start, ~30 ms hot resume, ~66 MB idle RAM (measured on OnePlus Pad 3 / Snapdragon 8 Elite, Android 16 — your mileage may vary depending on your device).
 - **Stylus & Touch First:** Native Android stylus pressure, eraser-end detection, barrel buttons (right/middle click), hover preview, plus two-finger pan and pinch-to-zoom.
 - **Working On-Screen & Hardware Keyboards:** Custom `ImeInputView` + `BaseInputConnection` bridge (`IME_FLAG_NO_EXTRACT_UI`) so Gboard stays docked/floating without covering Aseprite dialogs — full UTF-8 typing, Backspace, Done, and hardware keyboard shortcuts work in file names, `#HEX` color fields, and the Text tool.
 - **Built-In In-App File Management:** Uses Aseprite's own file dialog directly over Android storage (no external SAF picker). Grants opt-in **All files access** once so you can save/open/export `.aseprite`, `.gif`, `.png`, and sprite sheets (`.png` + `.json`) in any shared folder (e.g. `/sdcard/Aseprite/`) for easy USB/ADB sync with your PC.
@@ -123,7 +123,7 @@ adb shell am start -n org.aseprite.android/org.aseprite.android.AsepriteActivity
 ## Tablet Setup & File Management Tips
 
 - **All Files Access (Recommended):** On first launch, Aseprite offers a one-time Android Settings prompt for **All files access** (`MANAGE_EXTERNAL_STORAGE`). Granting it lets Aseprite's built-in file dialog browse, create folders, save, and export anywhere on `/storage/emulated/0` (e.g., `/sdcard/Aseprite/`). If denied, the app still works inside `/sdcard/Android/data/org.aseprite.android/files/`.
-- **Recommended Tablet UI Scaling:** Open `Edit → Preferences → General` and try **Screen Scaling: 200%** and **UI Element Scaling: 300%** on high-DPI tablets (`3392×2400`).
+- **Recommended Tablet UI Scaling & Theme:** Open `Edit → Preferences → General` and try **Screen Scaling: 200%** and **UI Element Scaling: 300%** on high-DPI tablets (adjust to fit your screen resolution; you can also toggle **Dark Mode** there if you prefer it over Aseprite's default Light Mode).
 - **Floating Keyboard Tip:** Switching Gboard to **Floating** mode keeps the `File name:` bar at the bottom of `Save As` visible while typing.
 - **Lua Scripts Folder:** Tap `File → Scripts → Open Scripts Folder` once so Aseprite creates `.config/aseprite/scripts/` with group-writable permissions, then push `.lua` scripts via `adb push`.
 
