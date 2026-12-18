@@ -59,18 +59,8 @@ Do **not** copy or paste Aseprite files inside `aseprite-android-builder/`. Keep
 ```text
 your-projects-folder/
 ├── aseprite/                        # 1. Clone official aseprite/aseprite here
-│   ├── CMakeLists.txt
-│   ├── EULA.txt
-│   ├── data/
-│   ├── laf/
-│   └── src/
-│
 └── aseprite-android-builder/        # 2. Clone THIS repository right next to it
-    ├── build.py                     # 3. Run `python3 build.py` from here
-    ├── android-app/                 # Thin NativeActivity Java wrapper & manifest
-    ├── laf-android/                 # MIT-licensed Android backend for laf-os
-    ├── patches/                     # Minimal patches for MIT-licensed laf & clip
-    └── scripts/                     # Build helpers + automated ADB test suite
+    └── build.py                     # 3. Run `python3 build.py` from here
 ```
 
 `build.py` automatically detects `../aseprite` (or pass `--aseprite /any/path/to/aseprite`). Your original `aseprite/` checkout is **never modified** — the builder stages a temporary `git worktree` inside `build/staging/aseprite/`.
@@ -195,9 +185,9 @@ deps/skia-src (aseprite-m124, Android arm64 CPU raster)
 
 ## Known Limitations
 
-- **CPU raster rendering only:** Skia is built without Ganesh/GL/Vulkan for maximum stability across Android GPUs (zero EGL context-loss crashes).
-- **Single fullscreen window:** Android has one OS window; all Aseprite dialogs and the Preview window float inside it.
-- **Text clipboard bridged, image clipboard in-app:** Text (such as `#HEX` colors, filenames, and Lua snippets) copies/pastes directly with Android's system clipboard via `clip_android`; image copy/paste works inside Aseprite.
+- **CPU raster rendering:** Skia is built without Ganesh/GL/Vulkan for maximum stability across Android GPUs (zero EGL context-loss crashes).
+- **Single OS window:** Android apps run in one window (with full support for rotation, split-screen, and Samsung DeX); Aseprite's dialogs and Preview window float inside it.
+- **Image clipboard is in-app only:** Text (`#HEX` colors, filenames, Lua snippets) syncs with Android's system clipboard via `clip_android`, while image copy/paste stays inside Aseprite.
 - **External links & desktop services disabled:** `Help → Documentation` / `Release Notes` (no `xdg-open` on Android), auto-updater, news feed, and WebSocket are disabled.
 
 ---
