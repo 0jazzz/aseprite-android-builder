@@ -242,6 +242,7 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
         });
 
         requestAllFilesAccessOnce();
+        ensureSharedAsepriteDir();
     }
 
     private void showOrUpdateDockPopup() {
@@ -285,6 +286,7 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
     @Override
     protected void onResume() {
         super.onResume();
+        ensureSharedAsepriteDir();
         mainHandler.removeCallbacks(themeSyncTask);
         mainHandler.post(themeSyncTask);
     }
@@ -539,6 +541,23 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
                 }
             }
         });
+    }
+
+    /**
+     * Creates /storage/emulated/0/Aseprite once when All files access is
+     * granted, leaving any existing Aseprite folder and files untouched.
+     */
+    private void ensureSharedAsepriteDir() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                return;
+            }
+            java.io.File dir = new java.io.File(Environment.getExternalStorageDirectory(), "Aseprite");
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     /**
