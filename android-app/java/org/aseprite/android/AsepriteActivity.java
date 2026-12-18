@@ -8,14 +8,18 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.DragAndDropPermissions;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -26,6 +30,7 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.MimeTypeMap;
 import android.widget.FrameLayout;
 import android.widget.PopupWindow;
 
@@ -52,6 +57,7 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
     private static native boolean nativeIsStylusInProximity();
     private static native void nativeSetStickyModifiers(int metaState);
     private static native void nativeSendShortcut(int keyCode, int metaState);
+    private static native void nativeOnDropFiles(String[] paths);
 
     private static final String PREFS_NAME = "aseprite-android";
     private static final String KEY_TABLET_MODE = "tabletMode";
@@ -243,6 +249,187 @@ public class AsepriteActivity extends NativeActivity implements TabletDockView.L
 
         requestAllFilesAccessOnce();
         ensureSharedAsepriteDir();
+        installDragAndDropListener(decor);
+        handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
+    }
+
+    /**
+     * Enables dragging images/files from Android Gallery, Photos, Files, or Chrome
+     * (in split-screen or floating windows) directly onto Aseprite's canvas.
+     */
+    private void installDragAndDropListener(View target) {
+        if (target == null) {
+            return;
+        }
+        target.setOnDragListener(new View.OnDragListener() {
+            @Override
+            public boolean onDrag(View v, DragEvent event) {
+                switch (event.getAction()) {
+                    case DragEvent.ACTION_DRAG_STARTED:
+                    case DragEvent.ACTION_DRAG_ENTERED:
+                    case DragEvent.ACTION_DRAG_LOCATION:
+                    case DragEvent.ACTION_DRAG_EXITED:
+                    case DragEvent.ACTION_DRAG_ENDED:
+                        return true;
+                    case DragEvent.ACTION_DROP: {
+                        ClipData clip = event.getClipData();
+                        if (clip == null || clip.getItemCount() == 0) {
+                            return false;
+                        }
+                        DragAndDropPermissions perms = null;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            perms = requestDragAndDropPermissions(event);
+                        }
+                        try {
+                            java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+                            for (int i = 0; i < clip.getItemCount(); i++) {
+                                Uri u = clip.getItemAt(i).getUri();
+                                if (u != null) {
+                                    uris.add(u);
+                                }
+                            }
+                            if (!uris.isEmpty()) {
+                                importUrisAndDrop(uris);
+                                return true;
+                            }
+                        } finally {
+                            if (perms != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                perms.release();
+                            }
+                        }
+                        return false;
+                    }
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    /** Handles "Share -> Aseprite" (ACTION_SEND / ACTION_SEND_MULTIPLE) from Gallery. */
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) {
+                uris.add(u);
+            }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            java.util.ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (list != null) {
+                uris.addAll(list);
+            }
+        }
+        if (!uris.isEmpty()) {
+            final java.util.ArrayList<Uri> toImport = uris;
+            mainHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    importUrisAndDrop(toImport);
+                }
+            }, 400);
+        }
+    }
+
+    private void importUrisAndDrop(java.util.List<Uri> uris) {
+        java.io.File outDir;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) {
+            outDir = new java.io.File(Environment.getExternalStorageDirectory(), "Aseprite/Imported");
+        } else {
+            outDir = new java.io.File(getExternalFilesDir(null), ".tmp/dropped");
+        }
+        if (!outDir.exists()) {
+            outDir.mkdirs();
+        }
+        java.util.ArrayList<String> localPaths = new java.util.ArrayList<>();
+        for (Uri uri : uris) {
+            String copied = copyContentUriToFile(uri, outDir);
+            if (copied != null) {
+                localPaths.add(copied);
+            }
+        }
+        if (!localPaths.isEmpty()) {
+            nativeOnDropFiles(localPaths.toArray(new String[0]));
+        }
+    }
+
+    private String copyContentUriToFile(Uri uri, java.io.File outDir) {
+        if (uri == null) {
+            return null;
+        }
+        if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
+            return uri.getPath();
+        }
+        String displayName = null;
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(
+                    uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    displayName = cursor.getString(idx);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+        if (displayName == null || displayName.trim().isEmpty()) {
+            String mime = null;
+            try {
+                mime = getContentResolver().getType(uri);
+            } catch (Exception ignored) {
+            }
+            String ext = (mime != null) ? MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) : null;
+            if (ext == null || ext.isEmpty()) {
+                ext = "png";
+            }
+            displayName = "dropped_" + System.currentTimeMillis() + "." + ext;
+        }
+        // Sanitize filename
+        displayName = displayName.replace('/', '_').replace('\\', '_');
+        java.io.File dst = new java.io.File(outDir, displayName);
+        java.io.InputStream in = null;
+        java.io.OutputStream out = null;
+        try {
+            in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                return null;
+            }
+            out = new java.io.FileOutputStream(dst);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            return dst.getAbsolutePath();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (out != null) out.close();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void showOrUpdateDockPopup() {

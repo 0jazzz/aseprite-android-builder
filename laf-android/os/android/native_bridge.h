@@ -13,6 +13,7 @@
 #include <android/native_window.h>
 
 #include <string>
+#include <vector>
 
 namespace os::android_bridge {
 
@@ -33,6 +34,7 @@ enum class NativeKind {
   Input,
   TextCommit,
   LeftInsetChanged,
+  DropFiles,
 };
 
 struct NativeEvent {
@@ -75,6 +77,9 @@ struct NativeEvent {
 
   // Committed UTF-8 text from Android IME (InputConnection.commitText)
   std::string text;
+
+  // Dropped or shared local file paths (Android DragEvent / ACTION_SEND)
+  std::vector<std::string> files;
 };
 
 // Thread-safe push used by app_glue callbacks (UI thread).

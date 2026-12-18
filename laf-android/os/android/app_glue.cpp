@@ -1195,6 +1195,34 @@ void JNICALL jniSendShortcut(JNIEnv* /*env*/, jclass /*clazz*/, jint keyCode, ji
   if (metaState & AMETA_CTRL_ON) sendKey(AKEY_EVENT_ACTION_UP, AKEYCODE_CTRL_LEFT, 0);
 }
 
+void JNICALL jniOnDropFiles(JNIEnv* env, jclass /*clazz*/, jobjectArray jpaths)
+{
+  if (!env || !jpaths)
+    return;
+  const jsize len = env->GetArrayLength(jpaths);
+  if (len <= 0)
+    return;
+  NativeEvent ne;
+  ne.kind = NativeKind::DropFiles;
+  for (jsize i = 0; i < len; ++i) {
+    jstring jpath = (jstring)env->GetObjectArrayElement(jpaths, i);
+    if (!jpath)
+      continue;
+    const char* chars = env->GetStringUTFChars(jpath, nullptr);
+    if (chars) {
+      if (chars[0] != '\0')
+        ne.files.emplace_back(chars);
+      env->ReleaseStringUTFChars(jpath, chars);
+    }
+    env->DeleteLocalRef(jpath);
+  }
+  if (!ne.files.empty()) {
+    os::android_bridge::logInfo("DropFiles: queuing %zu file(s), first=%s",
+                                ne.files.size(), ne.files[0].c_str());
+    pushNativeEvent(ne);
+  }
+}
+
 void registerImeNatives(JNIEnv* env, jobject activityObj)
 {
   if (!env || !activityObj)
@@ -1214,6 +1242,7 @@ void registerImeNatives(JNIEnv* env, jobject activityObj)
     {"nativeIsStylusInProximity", "()Z", reinterpret_cast<void*>(&jniIsStylusInProximity)},
     {"nativeSetStickyModifiers", "(I)V", reinterpret_cast<void*>(&jniSetStickyModifiers)},
     {"nativeSendShortcut", "(II)V", reinterpret_cast<void*>(&jniSendShortcut)},
+    {"nativeOnDropFiles", "([Ljava/lang/String;)V", reinterpret_cast<void*>(&jniOnDropFiles)},
   };
   const jint rc = env->RegisterNatives(clazz, kMethods, sizeof(kMethods) / sizeof(kMethods[0]));
   if (rc != JNI_OK || env->ExceptionCheck()) {

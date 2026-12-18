@@ -59,8 +59,18 @@ Do **not** copy or paste Aseprite files inside `aseprite-android-builder/`. Keep
 ```text
 your-projects-folder/
 ├── aseprite/                        # 1. Clone official aseprite/aseprite here
+│   ├── CMakeLists.txt
+│   ├── EULA.txt
+│   ├── data/
+│   ├── laf/
+│   └── src/
+│
 └── aseprite-android-builder/        # 2. Clone THIS repository right next to it
-    └── build.py                     # 3. Run `python3 build.py` from here
+    ├── build.py                     # 3. Run `python3 build.py` from here
+    ├── android-app/
+    ├── laf-android/
+    ├── patches/
+    └── scripts/
 ```
 
 `build.py` automatically detects `../aseprite` (or pass `--aseprite /any/path/to/aseprite`). Your original `aseprite/` checkout is **never modified** — the builder stages a temporary `git worktree` inside `build/staging/aseprite/`.

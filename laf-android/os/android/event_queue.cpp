@@ -265,6 +265,16 @@ void EventQueueAndroid::processNativeEvent(const android_bridge::NativeEvent& ne
       if (window)
         window->applyLeftInset(ne.width);
       break;
+
+    case android_bridge::NativeKind::DropFiles:
+      if (window && !ne.files.empty()) {
+        Event ev;
+        ev.setType(Event::DropFiles);
+        ev.setWindow(AddRef(window));
+        ev.setFiles(ne.files);
+        queueEvent(ev);
+      }
+      break;
   }
 }
 
