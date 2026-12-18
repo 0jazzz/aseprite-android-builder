@@ -133,6 +133,7 @@ adb shell am start -n org.aseprite.android/org.aseprite.android.AsepriteActivity
 
 - **All Files Access (Recommended):** On first launch, Aseprite offers a one-time Android Settings prompt for **All files access** (`MANAGE_EXTERNAL_STORAGE`). Granting it lets Aseprite's built-in file dialog browse, create folders, save, and export anywhere on `/storage/emulated/0` (e.g., `/sdcard/Aseprite/`). If denied, the app still works inside `/sdcard/Android/data/org.aseprite.android/files/`.
 - **Recommended Tablet UI Scaling & Theme:** Open `Edit → Preferences → General` and try **Screen Scaling: 200%** and **UI Element Scaling: 300%** on high-DPI tablets (adjust to fit your screen resolution; you can also toggle **Dark Mode** there if you prefer it over Aseprite's default Light Mode).
+- **Crash Recovery Autosave (Recommended on Android):** Open `Edit → Preferences → Files` and lower **Automatically save recovery data every:** from `2 minutes` to **`30 seconds`** (or **`10 seconds`**) — Android kills backgrounded apps more aggressively than desktop OSes, so shorter intervals protect unsaved sketches.
 - **Floating Keyboard Tip:** Switching Gboard to **Floating** mode keeps the `File name:` bar at the bottom of `Save As` visible while typing.
 - **Lua Scripts Folder:** Tap `File → Scripts → Open Scripts Folder` once so Aseprite creates `.config/aseprite/scripts/` with group-writable permissions, then push `.lua` scripts via `adb push`.
 
