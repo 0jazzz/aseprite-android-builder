@@ -8,7 +8,7 @@
 > **Unofficial Community Build Tool** — This project is not affiliated with, endorsed by, or sponsored by Igara Studio S.A.  
 > Please support Aseprite's developers by purchasing an official copy at **[aseprite.org](https://www.aseprite.org/)**.
 
-A standalone, cross-platform, EULA-compliant **"Bring-Your-Own-Aseprite"** builder that cross-compiles *your own local checkout* of [aseprite/aseprite](https://github.com/aseprite/aseprite) into a native **Android `arm64-v8a` APK** for personal use on Android tablets and phones.
+A standalone, cross-platform, EULA-compliant **"Bring-Your-Own-Aseprite"** builder that cross-compiles *your own local checkout* of [aseprite/aseprite](https://github.com/aseprite/aseprite) into a native **Android `arm64-v8a` APK** for personal use on Android tablets and phones. **This repository does not contain any `aseprite/aseprite` source code, assets, or compiled binaries at all.**
 
 No emulation, no Wine/Winlator, no X11 container — it compiles the real C++ Aseprite codebase against a custom MIT-licensed `laf-os` Android backend (`ANativeActivity` + Skia `aseprite-m124` CPU raster).
 
