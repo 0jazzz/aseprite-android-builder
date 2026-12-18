@@ -150,6 +150,9 @@ python3 build.py --skip-skia --install
 
 Because upstream Aseprite integration uses a zero-context transform ([scripts/patch_aseprite_android.py](scripts/patch_aseprite_android.py)) rather than fragile line-number diffs, most upstream updates rebuild cleanly out of the box.
 
+> **In-Place Upgrades & Keeping Your Recent Files:**  
+> Rebuilding and sideloading a newer APK (via `adb install -r` or tapping the APK on your tablet) triggers Android's **Update** flow in place — **preserving your Recent Files, Recent Folders, Preferences, Light/Dark theme, Tablet Mod Menu settings, and saved artwork** — as long as you keep the same signing key at `build/debug.keystore` (preserved automatically even across `--clean` rebuilds). Extracted Aseprite `data/` assets automatically refresh on first launch after an update.
+
 ---
 
 ## Automated On-Device Regression Testing

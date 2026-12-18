@@ -19,9 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This license applies only to this builder's original files. Aseprite, its
-assets, and third-party dependencies retain their own licenses. In particular,
-Aseprite's EULA does not permit redistributing Aseprite source code or compiled
-Aseprite binaries. The MIT license above does not grant any additional rights
-to those components.
